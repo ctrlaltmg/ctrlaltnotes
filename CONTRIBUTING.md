@@ -56,6 +56,8 @@ check. CI runs the same on Linux, macOS and Windows; a pull request cannot be me
 
 ## Rules for changes
 
+* Every new feature and every bug fix comes with an automated test (Rust tests in `crates/*/tests`,
+  browser checks in `tests/e2e_ui.py`) that fails without the change.
 * No `unsafe` code (`#![forbid(unsafe_code)]` everywhere).
 * New dependencies need a reason in the pull request, a license on the `deny.toml` allow-list, and
   should be widely used and maintained. Fewer dependencies is better.
