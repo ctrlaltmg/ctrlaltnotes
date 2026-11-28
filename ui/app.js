@@ -603,7 +603,7 @@
     const out = lines.map((l) => (has ? (numbered ? l.replace(/^\d+\.\s/, '') : l.slice(prefix.length)) : (numbered ? (++n) + '. ' + l : prefix + l))).join('\n');
     return { value: v.slice(0, a) + out + v.slice(z), start: a, end: a + out.length };
   };
-  const block = (text) => (v, s, e) => { const sel = v.slice(s, e); const t = text.replace('$', sel || 'code'); return { value: v.slice(0, s) + t + v.slice(e), start: s + 4, end: s + 4 + (sel || 'code').length }; };
+  const block = (before, after) => (v, s, e) => { const sel = v.slice(s, e) || 'code'; /* plain concatenation: "$&", "$'" in the selection stay literal */ return { value: v.slice(0, s) + before + sel + after + v.slice(e), start: s + before.length, end: s + before.length + sel.length }; };
   const insertAt = (text) => (v, s, e) => ({ value: v.slice(0, s) + text + v.slice(e), start: s + text.length, end: s + text.length });
   const link = (v, s, e) => { const sel = v.slice(s, e) || 'link text'; const t = '[' + sel + '](https://)'; return { value: v.slice(0, s) + t + v.slice(e), start: s + sel.length + 3, end: s + sel.length + 11 }; };
   const TOOLS = [
@@ -612,7 +612,7 @@
     ['Hi', 'Highlight', wrap('==', '==', 'highlight')], ['</>', 'Inline code', wrap('`', '`', 'code')], null,
     ['H1', 'Heading 1', prefixLines('# ')], ['H2', 'Heading 2', prefixLines('## ')], ['H3', 'Heading 3', prefixLines('### ')], null,
     ['• List', 'Bulleted list', prefixLines('- ')], ['1. List', 'Numbered list', prefixLines('', true)], ['☑ Task', 'Task list', prefixLines('- [ ] ')], ['❝', 'Quote', prefixLines('> ')], null,
-    ['Link', 'Link (Ctrl/Cmd+K)', link, 'k'], ['Code block', 'Code block', block('\n```\n$\n```\n')],
+    ['Link', 'Link (Ctrl/Cmd+K)', link, 'k'], ['Code block', 'Code block', block('\n```\n', '\n```\n')],
     ['Table', 'Table', insertAt('\n| Column 1 | Column 2 |\n|---|---|\n| Cell | Cell |\n')], ['―', 'Horizontal rule', insertAt('\n\n---\n\n')]];
 
   function renderDoc() {
