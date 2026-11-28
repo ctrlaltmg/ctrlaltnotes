@@ -17,6 +17,7 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 
 <p align="center">
   <a href="https://github.com/ctrlaltmg/ctrlaltnotes/actions/workflows/ci.yml"><img src="https://github.com/ctrlaltmg/ctrlaltnotes/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://www.bestpractices.dev/projects/17244"><img src="https://www.bestpractices.dev/projects/17244/badge" alt="OpenSSF Best Practices"></a>
 </p>
 
 <p align="center"><img src="docs/media/live-preview.gif" alt="Writing a note with the side-by-side live preview" width="760"></p>
