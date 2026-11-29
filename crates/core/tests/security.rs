@@ -274,8 +274,20 @@ fn files_are_private_on_unix() {
 #[test]
 fn source_has_no_weak_primitives_or_unsafe() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    for e in std::fs::read_dir(src).unwrap() {
-        let path = e.unwrap().path();
+    let mut todo = vec![src];
+    let mut files = Vec::new();
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                todo.push(p);
+            } else {
+                files.push(p);
+            }
+        }
+    }
+    assert!(files.len() > 10, "source files not found");
+    for path in files {
         let text = std::fs::read_to_string(&path).unwrap().to_lowercase();
         // built from pieces so this test file does not trip itself
         for bad in [

@@ -78,7 +78,15 @@ fn get(r: &Running, path: &str, host: Option<&str>) -> String {
 #[test]
 fn serves_ui_with_strict_headers() {
     let (_d, r) = boot();
-    for p in ["/", "/app.css", "/md.js", "/api.js", "/quick.js", "/app.js"] {
+    for p in [
+        "/",
+        "/app.css",
+        "/md.js",
+        "/viz.js",
+        "/api.js",
+        "/quick.js",
+        "/app.js",
+    ] {
         let resp = get(&r, p, None);
         assert_eq!(status(&resp), 200, "{p}");
         let l = resp.to_lowercase();
@@ -107,7 +115,14 @@ fn ui_has_no_inline_script_or_style_and_no_remote_urls() {
         assert!(l.contains("src="), "inline script: {l}");
         assert!(!l.contains("http"), "remote script: {l}");
     }
-    for f in ["/app.js", "/api.js", "/md.js", "/quick.js"] {
+    for f in [
+        "/app.js",
+        "/api.js",
+        "/md.js",
+        "/viz.js",
+        "/import.js",
+        "/quick.js",
+    ] {
         let js = body(&get(&r, f, None)).to_string();
         assert!(!js.contains("innerHTML"), "{f} uses innerHTML");
         assert!(!js.contains("eval("), "{f} uses eval");

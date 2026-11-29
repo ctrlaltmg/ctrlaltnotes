@@ -7,6 +7,18 @@ order: 18
 
 ## Unreleased
 
+* **Note features** (see [Note features](20-note-features.md)), all inside the encrypted vault:
+  * pin notes, **favourites**, **archive**, and a **trash** that empties itself after 30 days;
+  * **history**: earlier versions of each note, with restore;
+  * **attachments**: images and files in notes, with photo location and camera data removed before storing; Markdown export takes them along in a `<note> files` folder with working links;
+  * **lock a note** with its own password (encrypted again, unreadable even while the vault is open);
+  * **#tags**, **[[links]]** with backlinks, and a **graph** of linked notes;
+  * **charts**, **flowcharts** and **math** drawn by the app itself (no third-party code, no inline styles);
+  * **quick switcher** (`Ctrl/Cmd+O`), **templates** and a **daily note**;
+  * **import** from most notes apps: Evernote (`.enex`), Notion, Apple Notes and OneNote (via exporters), Google Keep, Obsidian, Joplin, Bear, Standard Notes, Simplenote, Day One, Drafts, Zoho Notebook, Logseq, Notesnook and any Markdown, text or HTML. Zip files are read directly. Folders, tags, checklists, links between notes and images come along, and photos lose their location data. Each import goes into its own folder named after the export.
+* **Sync keeps both changes** when a note is pinned, moved or trashed on one device and edited on another (it used to keep only the newer one, or make a conflict copy). Two edits of the text still keep both versions.
+* 4 new fuzz targets (decrypted objects, import, photo metadata, tags and links); fuzzing found and fixed 3 parser bugs before release. A new end-to-end test imports sample exports of 12 apps and hostile archives. Hostile-input cases added for charts, math, tags and links.
+* Saved versions and attachments are new object types: update every device (0.1.0-alpha.1 skips them).
 * **Fuzzing** of the parsers that read untrusted files (`crates/core/fuzz`, 6 targets, CI workflow `fuzz`).
 * Fix (found by fuzzing): some floating-point numbers in JSON came back one digit different after encrypting and decrypting an object. JSON is now parsed exactly (`serde_json` `float_roundtrip`). The app itself stores no floats, so no vault was affected.
 * Fix: the Code block button mangled selected text that contained `$'`, `$&` or `` $` `` (for example shell snippets).

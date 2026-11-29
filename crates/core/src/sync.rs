@@ -40,6 +40,72 @@ fn same_content(a: &Obj, b: &Obj) -> bool {
         && a.name == b.name
         && a.body == b.body
         && a.deleted == b.deleted
+        && a.pinned == b.pinned
+        && a.favorite == b.favorite
+        && a.archived == b.archived
+        && a.trashed == b.trashed
+        && a.locked == b.locked
+        && a.mime == b.mime
+}
+
+fn fp(parts: &[&str]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for p in parts {
+        h.update((p.len() as u64).to_be_bytes());
+        h.update(p.as_bytes());
+    }
+    hex::encode(&h.finalize()[..6])
+}
+
+/// The text of an object (title, body, name, lock, type).
+fn text_fp(o: &Obj) -> String {
+    let opt = |x: &Option<String>| x.clone().unwrap_or_default();
+    fp(&[
+        &opt(&o.title),
+        &opt(&o.body),
+        &opt(&o.name),
+        &opt(&o.locked),
+        &opt(&o.mime),
+    ])
+}
+
+/// Where it is and its flags (folder, pinned, favourite, archived, trash).
+fn meta_fp(o: &Obj) -> String {
+    let b = |x: bool| if x { "1" } else { "0" };
+    fp(&[
+        o.parent.as_deref().unwrap_or(""),
+        b(o.pinned),
+        b(o.favorite),
+        b(o.archived),
+        &o.trashed.to_string(),
+    ])
+}
+
+fn base_of(o: &Obj) -> String {
+    format!("{}.{}", text_fp(o), meta_fp(o))
+}
+
+pub(crate) fn record_synced(vault: &mut Vault, o: &Obj) {
+    vault.state.synced.insert(o.id.clone(), o.hlc.clone());
+    vault.state.bases.insert(o.id.clone(), base_of(o));
+}
+
+/// Text from one side, place and flags from (possibly) the other.
+fn merge_obj(text: &Obj, meta: &Obj) -> Obj {
+    let mut m = text.clone();
+    m.parent = meta.parent.clone();
+    m.pinned = meta.pinned;
+    m.favorite = meta.favorite;
+    m.archived = meta.archived;
+    m.trashed = meta.trashed;
+    m
+}
+
+/// Did the text itself differ? (Only then is a conflict copy worth keeping: a pin, archive or
+/// trash on one device and an edit on another must not spawn copies.)
+fn text_differs(a: &Obj, b: &Obj) -> bool {
+    a.title != b.title || a.body != b.body || a.locked != b.locked
 }
 
 pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
@@ -132,7 +198,7 @@ pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
             (None, None) => continue,
             (Some(l), Some(r)) => {
                 if l.hlc == r.hlc {
-                    vault.state.synced.insert(oid.clone(), l.hlc.clone());
+                    record_synced(vault, l);
                     continue;
                 }
                 let base = vault.state.synced.get(&oid).cloned();
@@ -151,9 +217,38 @@ pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
                         !l.deleted // live beats tombstone
                     } else {
                         let local_wins = l.hlc > r.hlc;
-                        if l.kind == "note" && !l.deleted {
-                            let loser = if local_wins { r } else { l };
-                            conflict_copy(vault, loser, &robj, &mut rep)?;
+                        let (win, loser) = if local_wins { (l, r) } else { (r, l) };
+                        let base = vault.state.bases.get(&oid).cloned();
+                        let base = base.as_deref().and_then(|b| b.split_once('.'));
+                        match base {
+                            Some((bt, bm)) if !l.deleted => {
+                                // three-way merge: each part comes from the side that changed it
+                                let (lt, rt) = (text_fp(l) != bt, text_fp(r) != bt);
+                                let (lm, rm) = (meta_fp(l) != bm, meta_fp(r) != bm);
+                                let pick = |a: bool, b: bool| match (a, b) {
+                                    (true, false) => l,
+                                    (false, true) => r,
+                                    _ => win,
+                                };
+                                if lt && rt && l.kind == "note" && text_differs(l, r) {
+                                    conflict_copy(vault, loser, &robj, &mut rep)?;
+                                }
+                                let merged = merge_obj(pick(lt, rt), pick(lm, rm));
+                                if !same_content(&merged, win) {
+                                    vault.observe_hlc(&r.hlc);
+                                    let m = vault.put_synced(merged)?;
+                                    let bytes = vault.object_bytes(&oid)?;
+                                    write_atomic(&robj.join(format!("{oid}.can")), &bytes)?;
+                                    record_synced(vault, &m);
+                                    rep.pushed.push(oid);
+                                    continue;
+                                }
+                            }
+                            _ => {
+                                if l.kind == "note" && !l.deleted && text_differs(l, r) {
+                                    conflict_copy(vault, loser, &robj, &mut rep)?;
+                                }
+                            }
                         }
                         local_wins
                     }
@@ -166,12 +261,12 @@ pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
             let bytes = vault.object_bytes(&oid)?;
             write_atomic(&robj.join(format!("{oid}.can")), &bytes)?;
             if let Some(l) = local_objs.get(&oid) {
-                vault.state.synced.insert(oid.clone(), l.hlc.clone());
+                record_synced(vault, l);
             }
             rep.pushed.push(oid);
         } else if let Some((ro, bytes)) = remote_objs.get(&oid) {
             write_atomic(&vault.objects_dir().join(format!("{oid}.can")), bytes)?;
-            vault.state.synced.insert(oid.clone(), ro.hlc.clone());
+            record_synced(vault, ro);
             vault.observe_hlc(&ro.hlc);
             rep.pulled.push(oid);
         }
@@ -205,12 +300,19 @@ fn conflict_copy(vault: &mut Vault, loser: &Obj, robj: &Path, rep: &mut SyncRepo
         loser.body.as_deref().unwrap_or(""),
         parent.as_deref(),
     )?;
+    if loser.locked.is_some() {
+        // a locked loser stays locked (same note password) in its copy
+        if let Some(mut c) = vault.objs.get(&cid).cloned() {
+            c.locked = loser.locked.clone();
+            c.body = Some(String::new());
+            vault.put_synced(c)?;
+        }
+    }
     // create_note() wrote it locally; make it visible to this sync pass
     let bytes = vault.object_bytes(&cid)?;
     write_atomic(&robj.join(format!("{cid}.can")), &bytes)?;
-    if let Some(o) = vault.objs.get(&cid) {
-        let h = o.hlc.clone();
-        vault.state.synced.insert(cid.clone(), h);
+    if let Some(o) = vault.objs.get(&cid).cloned() {
+        record_synced(vault, &o);
     }
     rep.conflicts.push(cid.clone());
     rep.pushed.push(cid);

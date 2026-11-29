@@ -3,14 +3,15 @@
 //!
 //! On disk (identical layout locally and in the synced cloud folder):
 //!     vault.json            header: KDF params + wrapped master key (safe to be public)
-//!     objects/<32hex>.can    one AEAD-sealed file per note / folder (random ids; no names leak)
+//!     objects/<32hex>.can    one AEAD-sealed file per note / folder / saved version /
+//!                            attachment (random ids; no names leak)
 //!     state.can              device-local sync state (never uploaded)
 //! Folder names, note titles, Markdown bodies and the tree structure exist only inside sealed
 //! objects. Nothing plaintext is ever written to disk (search is in-memory).
 
 use crate::crypto::{
     self, b64d, b64e, hkdf, is_hex32, is_obj_name, normalize_password, random_bytes, Kdf,
-    KdfParams, KDF_DEFAULT, TYPE_FOLDER, TYPE_NOTE, TYPE_STATE,
+    KdfParams, KDF_DEFAULT, TYPE_FILE, TYPE_FOLDER, TYPE_NOTE, TYPE_REV, TYPE_STATE,
 };
 use crate::error::{cannot_unlock, corrupt, malformed, Result, VaultError};
 use crate::fsutil::{mkdir_private, read_capped, write_atomic};
@@ -32,6 +33,19 @@ const MAX_HEADER_BYTES: usize = 65536;
 const MAX_TREE_DEPTH: usize = 128;
 /// New folders/moves may not nest deeper than this (display/export tolerate more).
 const MAX_NEW_DEPTH: usize = 64;
+/// Attachment data is base64 inside the object: at most this many characters.
+const MAX_FILE_DATA_CHARS: usize = 6 * 1024 * 1024;
+const FILE_MIMES: [&str; 6] = [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "application/pdf",
+    "application/octet-stream",
+];
+
+mod features;
+pub use features::{AttachmentEntry, Graph, ImportReport, RevisionEntry, TrashEntry};
 const WIN_RESERVED: [&str; 22] = [
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
@@ -273,21 +287,36 @@ fn build_header(
 }
 
 // ---------------------------------------------------------------- objects
-/// A note or a folder (decrypted form).
+/// A note, folder, saved version ("rev") or attachment ("file"), decrypted.
+///
+/// * note:   title, body, optional pinned / favorite / archived / trashed / locked
+/// * folder: name, optional trashed
+/// * rev:    parent = the note, title + body as they were
+/// * file:   parent = the note, name, mime, body = base64 data (JSON key "data")
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Obj {
     pub id: String,
-    /// "note" or "folder"
+    /// "note", "folder", "rev" or "file"
     pub kind: String,
     pub parent: Option<String>,
-    pub title: Option<String>, // notes
-    pub body: Option<String>,  // notes
-    pub name: Option<String>,  // folders
+    pub title: Option<String>, // notes, revs
+    pub body: Option<String>,  // notes, revs; base64 data for files
+    pub name: Option<String>,  // folders, files
     pub deleted: bool,
     pub created: i64,
     pub modified: i64,
     /// Hybrid logical clock: (wall ms, counter, device id)
     pub hlc: (i64, i64, String),
+    pub pinned: bool,
+    pub favorite: bool,
+    pub archived: bool,
+    /// When it was moved to the trash (ms); 0 = not in the trash.
+    pub trashed: i64,
+    /// Locked notes: the body encrypted with the note password (`crypto::note_lock_seal`);
+    /// `body` is then empty.
+    pub locked: Option<String>,
+    /// Files: detected media type.
+    pub mime: Option<String>,
 }
 
 impl Obj {
@@ -306,10 +335,30 @@ impl Obj {
             m.insert("title".to_string(), vs(t));
         }
         if let Some(b) = &self.body {
-            m.insert("body".to_string(), vs(b));
+            let key = if self.kind == "file" { "data" } else { "body" };
+            m.insert(key.to_string(), vs(b));
         }
         if let Some(n) = &self.name {
             m.insert("name".to_string(), vs(n));
+        }
+        // optional fields are written only when set, so older objects stay byte-identical
+        for (k, on) in [
+            ("pinned", self.pinned),
+            ("favorite", self.favorite),
+            ("archived", self.archived),
+        ] {
+            if on {
+                m.insert(k.to_string(), Value::Bool(true));
+            }
+        }
+        if self.trashed > 0 {
+            m.insert("trashed".to_string(), vi(self.trashed));
+        }
+        if let Some(l) = &self.locked {
+            m.insert("locked".to_string(), vs(l));
+        }
+        if let Some(t) = &self.mime {
+            m.insert("mime".to_string(), vs(t));
         }
         m.insert("deleted".to_string(), Value::Bool(self.deleted));
         m.insert("created".to_string(), vi(self.created));
@@ -324,7 +373,13 @@ impl Obj {
     /// Strict validation (defence in depth: only holders of the key can author these).
     fn from_value(v: &Value, typ: u8, oid: &str) -> Result<Obj> {
         let m = v.as_object().ok_or_else(corrupt)?;
-        let kind = if typ == TYPE_NOTE { "note" } else { "folder" };
+        let kind = match typ {
+            TYPE_NOTE => "note",
+            TYPE_FOLDER => "folder",
+            TYPE_REV => "rev",
+            TYPE_FILE => "file",
+            _ => return Err(corrupt()),
+        };
         if get_str(m, "type") != Some(kind) || get_str(m, "id") != Some(oid) {
             return Err(corrupt());
         }
@@ -334,23 +389,60 @@ impl Obj {
             _ => return Err(corrupt()),
         };
         let name_ok = |s: &str| s.chars().count() <= MAX_NAME_CHARS;
-        let (mut title, mut body, mut name) = (None, None, None);
-        if kind == "note" {
-            let t = get_str(m, "title").ok_or_else(corrupt)?;
-            let b = get_str(m, "body").ok_or_else(corrupt)?;
-            if !name_ok(t) || b.len() > MAX_BODY_BYTES {
-                return Err(corrupt());
-            }
-            title = Some(t.to_string());
-            body = Some(b.to_string());
-        } else {
-            let n = get_str(m, "name").ok_or_else(corrupt)?;
-            if !name_ok(n) {
-                return Err(corrupt());
-            }
-            name = Some(n.to_string());
-        }
+        let (mut title, mut body, mut name, mut mime) = (None, None, None, None);
         let deleted = get_bool(m, "deleted").ok_or_else(corrupt)?;
+        // optional flags: absent = false / 0; present must have the right type
+        let flag = |k: &str| match m.get(k) {
+            None => Ok(false),
+            Some(Value::Bool(b)) => Ok(*b),
+            Some(_) => Err(corrupt()),
+        };
+        let (pinned, favorite, archived) = (flag("pinned")?, flag("favorite")?, flag("archived")?);
+        let trashed = match m.get("trashed") {
+            None => 0,
+            Some(v) => v.as_i64().filter(|t| *t > 0).ok_or_else(corrupt)?,
+        };
+        let locked = match m.get("locked") {
+            None => None,
+            Some(Value::String(l)) if crypto::note_lock_valid(l) => Some(l.clone()),
+            Some(_) => return Err(corrupt()),
+        };
+        if kind != "note" && (pinned || favorite || archived || locked.is_some()) {
+            return Err(corrupt());
+        }
+        if (kind == "rev" || kind == "file") && (trashed > 0 || parent.is_none()) {
+            return Err(corrupt());
+        }
+        match kind {
+            "note" | "rev" => {
+                let t = get_str(m, "title").ok_or_else(corrupt)?;
+                let b = get_str(m, "body").ok_or_else(corrupt)?;
+                if !name_ok(t) || b.len() > MAX_BODY_BYTES || (locked.is_some() && !b.is_empty()) {
+                    return Err(corrupt());
+                }
+                title = Some(t.to_string());
+                body = Some(b.to_string());
+            }
+            "folder" => {
+                let n = get_str(m, "name").ok_or_else(corrupt)?;
+                if !name_ok(n) {
+                    return Err(corrupt());
+                }
+                name = Some(n.to_string());
+            }
+            _ => {
+                let n = get_str(m, "name").ok_or_else(corrupt)?;
+                let d = get_str(m, "data").ok_or_else(corrupt)?;
+                let t = get_str(m, "mime").ok_or_else(corrupt)?;
+                let t_ok = FILE_MIMES.contains(&t) || (deleted && t.is_empty());
+                if !name_ok(n) || d.len() > MAX_FILE_DATA_CHARS || !t_ok {
+                    return Err(corrupt());
+                }
+                name = Some(n.to_string());
+                body = Some(d.to_string());
+                mime = Some(t.to_string());
+            }
+        }
         let created = get_i64(m, "created").ok_or_else(corrupt)?;
         let modified = get_i64(m, "modified").ok_or_else(corrupt)?;
         let hv = m
@@ -379,15 +471,57 @@ impl Obj {
             created,
             modified,
             hlc,
+            pinned,
+            favorite,
+            archived,
+            trashed,
+            locked,
+            mime,
         })
     }
 
+    /// Validation entry for the fuzzers: the checks every decrypted object goes through.
+    #[cfg(feature = "fuzzing")]
+    pub(crate) fn from_value_for_fuzzing(v: &Value, typ: u8, oid: &str) -> Result<Obj> {
+        Obj::from_value(v, typ, oid)
+    }
+
     fn typ(&self) -> u8 {
-        if self.kind == "note" {
-            TYPE_NOTE
-        } else {
-            TYPE_FOLDER
+        match self.kind.as_str() {
+            "note" => TYPE_NOTE,
+            "rev" => TYPE_REV,
+            "file" => TYPE_FILE,
+            _ => TYPE_FOLDER,
         }
+    }
+
+    /// A new object with every optional field at its default.
+    pub(crate) fn blank(id: String, kind: &str, parent: Option<String>) -> Obj {
+        let now = now_ms();
+        Obj {
+            id,
+            kind: kind.to_string(),
+            parent,
+            title: None,
+            body: None,
+            name: None,
+            deleted: false,
+            created: now,
+            modified: now,
+            hlc: (0, 0, String::new()),
+            pinned: false,
+            favorite: false,
+            archived: false,
+            trashed: 0,
+            locked: None,
+            mime: None,
+        }
+    }
+
+    /// Shown in the tree, search and export: a note or folder that is not deleted or in the
+    /// trash (archived notes are filtered separately).
+    pub(crate) fn visible(&self) -> bool {
+        !self.deleted && self.trashed == 0 && (self.kind == "note" || self.kind == "folder")
     }
 }
 
@@ -409,6 +543,9 @@ pub(crate) struct SyncState {
     pub device_id: String,
     pub hlc: (i64, i64),
     pub synced: BTreeMap<String, (i64, i64, String)>,
+    /// Fingerprints of each object's text and of its place/flags at the last sync, so sync
+    /// can merge a change made on one device with a different change made on another.
+    pub bases: BTreeMap<String, String>,
 }
 
 impl SyncState {
@@ -424,6 +561,11 @@ impl SyncState {
             s.insert(k.clone(), Value::Array(vec![vi(*a), vi(*b), vs(c)]));
         }
         m.insert("synced".to_string(), Value::Object(s));
+        let mut b = Map::new();
+        for (k, v) in &self.bases {
+            b.insert(k.clone(), vs(v));
+        }
+        m.insert("bases".to_string(), Value::Object(b));
         Value::Object(m)
     }
 
@@ -456,6 +598,15 @@ impl SyncState {
                 }
             }
         }
+        if let Some(b) = m.get("bases").and_then(|b| b.as_object()) {
+            for (k, val) in b.iter() {
+                if let Some(v) = val.as_str() {
+                    if is_hex32(k) && v.len() <= 32 {
+                        st.bases.insert(k.clone(), v.to_string());
+                    }
+                }
+            }
+        }
         st
     }
 }
@@ -466,6 +617,24 @@ pub struct NoteEntry {
     pub id: String,
     pub title: String,
     pub modified: i64,
+    pub pinned: bool,
+    pub favorite: bool,
+    pub locked: bool,
+    pub archived: bool,
+}
+
+impl NoteEntry {
+    pub(crate) fn of(o: &Obj) -> NoteEntry {
+        NoteEntry {
+            id: o.id.clone(),
+            title: o.title.clone().unwrap_or_default(),
+            modified: o.modified,
+            pinned: o.pinned,
+            favorite: o.favorite,
+            locked: o.locked.is_some(),
+            archived: o.archived,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -480,16 +649,26 @@ pub struct FolderNode {
 pub struct Tree {
     pub folders: Vec<FolderNode>,
     pub notes: Vec<NoteEntry>,
+    /// Favourite notes anywhere in the tree (not archived), by title.
+    pub favorites: Vec<NoteEntry>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NoteData {
     pub id: String,
     pub title: String,
+    /// Empty for a locked note that has not been opened with its password.
     pub body: String,
     pub parent: Option<String>,
     pub created: i64,
     pub modified: i64,
+    pub pinned: bool,
+    pub favorite: bool,
+    pub archived: bool,
+    pub trashed: bool,
+    pub locked: bool,
+    /// A locked note whose password was entered in this session.
+    pub open: bool,
 }
 
 // ---------------------------------------------------------------- the vault
@@ -500,6 +679,8 @@ pub struct Vault {
     pub(crate) state: SyncState,
     pub(crate) objs: BTreeMap<String, Obj>,
     new_recovery: Option<String>,
+    /// Keys of locked notes opened with their password in this session (memory only).
+    pub(crate) note_keys: HashMap<String, crypto::NoteKey>,
 }
 
 impl Vault {
@@ -516,6 +697,7 @@ impl Vault {
             state: SyncState::default(),
             objs: BTreeMap::new(),
             new_recovery: None,
+            note_keys: HashMap::new(),
         };
         v.load_state()?;
         v.reload()?;
@@ -611,6 +793,7 @@ impl Vault {
                 n.zeroize();
             }
         }
+        self.note_keys.clear(); // NoteKey holds a Zeroizing key: wiped on drop
         self.objs.clear();
         self.state = SyncState::default();
         self.new_recovery = None;
@@ -794,6 +977,11 @@ impl Vault {
         }
     }
 
+    /// `put` for sync code (conflict copies).
+    pub(crate) fn put_synced(&mut self, o: Obj) -> Result<Obj> {
+        self.put(o)
+    }
+
     fn put(&mut self, mut o: Obj) -> Result<Obj> {
         let key = self.key()?; // refuse (error) when locked, before touching any state
         o.hlc = self.tick();
@@ -809,7 +997,7 @@ impl Vault {
     fn live(&self, oid: Option<&str>, kind: &str) -> Result<&Obj> {
         self.key()?;
         match oid.and_then(|i| self.objs.get(i)) {
-            Some(o) if !o.deleted && o.kind == kind => Ok(o),
+            Some(o) if !o.deleted && o.trashed == 0 && o.kind == kind => Ok(o),
             _ => Err(VaultError::other(format!("{kind} not found"))),
         }
     }
@@ -834,19 +1022,9 @@ impl Vault {
     pub fn create_folder(&mut self, name: &str, parent: Option<&str>) -> Result<String> {
         self.check_parent(parent)?;
         let id = hex::encode(random_bytes::<16>());
-        let now = now_ms();
-        self.put(Obj {
-            id: id.clone(),
-            kind: "folder".to_string(),
-            parent: parent.map(|p| p.to_string()),
-            title: None,
-            body: None,
-            name: Some(clean_name(name, "name")?),
-            deleted: false,
-            created: now,
-            modified: now,
-            hlc: (0, 0, String::new()),
-        })?;
+        let mut o = Obj::blank(id.clone(), "folder", parent.map(|p| p.to_string()));
+        o.name = Some(clean_name(name, "name")?);
+        self.put(o)?;
         Ok(id)
     }
 
@@ -856,31 +1034,39 @@ impl Vault {
             return Err(VaultError::other("note too large"));
         }
         let id = hex::encode(random_bytes::<16>());
-        let now = now_ms();
-        self.put(Obj {
-            id: id.clone(),
-            kind: "note".to_string(),
-            parent: parent.map(|p| p.to_string()),
-            title: Some(clean_name(title, "title")?),
-            body: Some(body.to_string()),
-            name: None,
-            deleted: false,
-            created: now,
-            modified: now,
-            hlc: (0, 0, String::new()),
-        })?;
+        let mut o = Obj::blank(id.clone(), "note", parent.map(|p| p.to_string()));
+        o.title = Some(clean_name(title, "title")?);
+        o.body = Some(body.to_string());
+        self.put(o)?;
         Ok(id)
     }
 
+    /// Read a note (also one in the trash, for a read-only preview). A locked note's body is
+    /// decrypted only when its password was entered in this session.
     pub fn get_note(&self, oid: &str) -> Result<NoteData> {
-        let n = self.live(Some(oid), "note")?;
+        self.key()?;
+        let n = match self.objs.get(oid) {
+            Some(o) if !o.deleted && o.kind == "note" => o,
+            _ => return Err(VaultError::other("note not found")),
+        };
+        let (body, open) = match (&n.locked, self.note_keys.get(oid)) {
+            (None, _) => (n.body.clone().unwrap_or_default(), false),
+            (Some(l), Some(k)) => (crypto::note_lock_open_with(k, l)?.to_string(), true),
+            (Some(_), None) => (String::new(), false),
+        };
         Ok(NoteData {
             id: n.id.clone(),
             title: n.title.clone().unwrap_or_default(),
-            body: n.body.clone().unwrap_or_default(),
+            body,
             parent: n.parent.clone(),
             created: n.created,
             modified: n.modified,
+            pinned: n.pinned,
+            favorite: n.favorite,
+            archived: n.archived,
+            trashed: n.trashed > 0,
+            locked: n.locked.is_some(),
+            open,
         })
     }
 
@@ -890,15 +1076,34 @@ impl Vault {
         body: Option<&str>,
         title: Option<&str>,
     ) -> Result<()> {
-        let mut n = self.live(Some(oid), "note")?.clone();
+        let old = self.live(Some(oid), "note")?.clone();
+        let mut n = old.clone();
         if let Some(b) = body {
             if b.len() > MAX_BODY_BYTES {
                 return Err(VaultError::other("note too large"));
             }
-            n.body = Some(b.to_string());
+            match &n.locked {
+                None => n.body = Some(b.to_string()),
+                Some(_) => {
+                    // a locked note can only be changed while it is open with its password
+                    let k = self
+                        .note_keys
+                        .get(oid)
+                        .ok_or_else(|| VaultError::other("this note is locked"))?;
+                    if self.get_note(oid)?.body != b {
+                        n.locked = Some(crypto::note_lock_seal(k, b)?);
+                    }
+                }
+            }
         }
         if let Some(t) = title {
             n.title = Some(clean_name(t, "title")?);
+        }
+        if n == old {
+            return Ok(()); // nothing changed: no new version, no sync traffic
+        }
+        if old.locked.is_none() {
+            self.snapshot_if_due(&old)?;
         }
         self.put(n)?;
         Ok(())
@@ -914,7 +1119,7 @@ impl Vault {
     pub fn move_item(&mut self, oid: &str, new_parent: Option<&str>) -> Result<()> {
         self.key()?;
         let o = match self.objs.get(oid) {
-            Some(o) if !o.deleted => o.clone(),
+            Some(o) if o.visible() => o.clone(),
             _ => return Err(VaultError::other("not found")),
         };
         self.check_parent(new_parent)?;
@@ -966,20 +1171,34 @@ impl Vault {
                 None => continue,
             };
             t.deleted = true;
-            if t.kind == "note" {
-                t.body = Some(String::new());
-                t.title = Some(String::new());
-            } else {
-                t.name = Some(String::new());
+            // wipe every content field; only the id, kind, parent and clock remain
+            for f in [&mut t.body, &mut t.title, &mut t.name, &mut t.mime] {
+                if f.is_some() {
+                    *f = Some(String::new());
+                }
             }
+            t.locked = None;
+            t.pinned = false;
+            t.favorite = false;
+            t.archived = false;
+            self.note_keys.remove(&i);
             self.put(t)?;
         }
         Ok(())
     }
 
     pub fn list_tree(&self) -> Result<Tree> {
+        self.tree_with(false)
+    }
+
+    /// The folder tree; archived notes are left out unless `archived` (export includes them).
+    fn tree_with(&self, archived: bool) -> Result<Tree> {
         self.key()?;
-        let live: Vec<&Obj> = self.objs.values().filter(|o| !o.deleted).collect();
+        let live: Vec<&Obj> = self
+            .objs
+            .values()
+            .filter(|o| o.visible() && (archived || !o.archived))
+            .collect();
         let folders: HashSet<&str> = live
             .iter()
             .filter(|o| o.kind == "folder")
@@ -987,9 +1206,16 @@ impl Vault {
             .collect();
         let eff = effective_parents(&live, &folders);
         let (f, n) = build_tree(&live, &folders, &eff, None, 0);
+        let mut favorites: Vec<NoteEntry> = live
+            .iter()
+            .filter(|o| o.kind == "note" && o.favorite && !o.archived)
+            .map(|o| NoteEntry::of(o))
+            .collect();
+        favorites.sort_by_cached_key(|a| a.title.to_lowercase());
         Ok(Tree {
             folders: f,
             notes: n,
+            favorites,
         })
     }
 
@@ -1000,16 +1226,13 @@ impl Vault {
         let mut hits: Vec<NoteEntry> = self
             .objs
             .values()
-            .filter(|o| o.kind == "note" && !o.deleted)
+            .filter(|o| o.kind == "note" && o.visible())
             .filter(|o| {
+                // a locked note's text is never searched (only its title, which is visible)
                 o.title.as_deref().unwrap_or("").to_lowercase().contains(&q)
                     || o.body.as_deref().unwrap_or("").to_lowercase().contains(&q)
             })
-            .map(|o| NoteEntry {
-                id: o.id.clone(),
-                title: o.title.clone().unwrap_or_default(),
-                modified: o.modified,
-            })
+            .map(NoteEntry::of)
             .collect();
         hits.sort_by_cached_key(|a| a.title.to_lowercase());
         Ok(hits)
@@ -1030,7 +1253,7 @@ impl Vault {
         selected: Option<&HashSet<String>>,
     ) -> Result<usize> {
         self.key()?;
-        let tree = self.list_tree()?;
+        let tree = self.tree_with(true)?;
         let (folders, notes) = match selected {
             None => (tree.folders, tree.notes),
             Some(sel) => {
@@ -1054,7 +1277,7 @@ impl Vault {
         selected: Option<&HashSet<String>>,
     ) -> Result<Vec<(String, Vec<u8>)>> {
         self.key()?;
-        let tree = self.list_tree()?;
+        let tree = self.tree_with(true)?;
         let (folders, notes) = match selected {
             None => (tree.folders, tree.notes),
             Some(sel) => {
@@ -1091,16 +1314,21 @@ impl Vault {
         }
         for n in notes {
             let name = safe_name(&n.title, ".md", None, &mut used);
-            let body = self
-                .objs
-                .get(&n.id)
-                .and_then(|o| o.body.clone())
-                .unwrap_or_default();
-            *total += body.len();
+            let (body, files) = self.export_with_files(&n.id, &name, None, &mut used)?;
+            *total += body.len()
+                + files
+                    .as_ref()
+                    .map_or(0, |(_, f)| f.iter().map(|x| x.1.len()).sum());
             if *total > 32 * 1024 * 1024 {
                 return Err(VaultError::other("the selection is too large to download"));
             }
             out.push((format!("{prefix}{name}.md"), body.into_bytes()));
+            if let Some((folder, list)) = files {
+                out.push((format!("{prefix}{folder}/"), Vec::new()));
+                for (f, data) in list {
+                    out.push((format!("{prefix}{folder}/{f}"), data));
+                }
+            }
         }
         Ok(())
     }
@@ -1132,22 +1360,84 @@ impl Vault {
             self.export_node(&f.folders, &f.notes, &sub, root, count, depth + 1)?;
         }
         for n in notes {
-            let file = dir.join(format!(
-                "{}.md",
-                safe_name(&n.title, ".md", Some(dir), &mut used)
-            ));
+            let stem = safe_name(&n.title, ".md", Some(dir), &mut used);
+            let file = dir.join(format!("{stem}.md"));
             if file.parent() != Some(dir) || !file.starts_with(root) {
                 return Err(VaultError::other("unsafe export path"));
             }
-            let body = self
-                .objs
-                .get(&n.id)
-                .and_then(|o| o.body.clone())
-                .unwrap_or_default();
+            let (body, files) = self.export_with_files(&n.id, &stem, Some(dir), &mut used)?;
             write_atomic(&file, body.as_bytes())?;
+            if let Some((folder, list)) = files {
+                let sub = dir.join(&folder);
+                if sub.parent() != Some(dir) || !sub.starts_with(root) {
+                    return Err(VaultError::other("unsafe export path"));
+                }
+                mkdir_private(&sub)?;
+                for (f, data) in list {
+                    let p = sub.join(&f);
+                    if p.parent() != Some(sub.as_path()) {
+                        return Err(VaultError::other("unsafe export path"));
+                    }
+                    write_atomic(&p, &data)?;
+                }
+            }
             *count += 1;
         }
         Ok(())
+    }
+}
+
+impl Vault {
+    /// A note's exported text plus its attachments: they go into a folder "<note> files"
+    /// beside the `.md` (a name not used by anything else there), and every
+    /// `attachment:<id>` reference in the text becomes a relative link to the file.
+    #[allow(clippy::type_complexity)]
+    fn export_with_files(
+        &self,
+        id: &str,
+        md_stem: &str,
+        dir: Option<&Path>,
+        used: &mut HashSet<String>,
+    ) -> Result<(String, Option<(String, Vec<(String, Vec<u8>)>)>)> {
+        let mut body = self.export_body(id);
+        let atts: Vec<&Obj> = self
+            .objs
+            .values()
+            .filter(|o| o.kind == "file" && !o.deleted && o.parent.as_deref() == Some(id))
+            .collect();
+        if atts.is_empty() {
+            return Ok((body, None));
+        }
+        let folder = safe_name(&format!("{md_stem} files"), "", dir, used);
+        let mut inner: HashSet<String> = HashSet::new();
+        let mut files = Vec::with_capacity(atts.len());
+        for a in atts {
+            let (stem, ext) = export_file_name(
+                a.name.as_deref().unwrap_or(""),
+                a.mime.as_deref().unwrap_or(""),
+            );
+            let fname = format!("{}{ext}", safe_name(&stem, &ext, None, &mut inner));
+            let data = crypto::b64d_max(a.body.as_deref().unwrap_or(""), MAX_FILE_DATA_CHARS)?;
+            body = body.replace(
+                &format!("attachment:{}", a.id),
+                &format!("{}/{}", url_path(&folder), url_path(&fname)),
+            );
+            files.push((fname, data));
+        }
+        Ok((body, Some((folder, files))))
+    }
+
+    /// What an export writes for a note. A locked note's text is never exported in plaintext.
+    fn export_body(&self, id: &str) -> String {
+        match self.objs.get(id) {
+            Some(o) if o.locked.is_some() => {
+                "> This note is locked with its own password. Open it in \
+                 CtrlAltNotes and remove the lock to export its text.\n"
+                    .to_string()
+            }
+            Some(o) => o.body.clone().unwrap_or_default(),
+            None => String::new(),
+        }
     }
 }
 
@@ -1254,7 +1544,13 @@ fn build_tree(
         .copied()
         .filter(|o| o.kind == "note" && parent_key(o, folders) == fid)
         .collect();
-    notes.sort_by_key(|o| o.title.clone().unwrap_or_default().to_lowercase());
+    // pinned notes first, then by title
+    notes.sort_by_key(|o| {
+        (
+            !o.pinned,
+            o.title.clone().unwrap_or_default().to_lowercase(),
+        )
+    });
     let fnodes = kids
         .iter()
         .map(|k| {
@@ -1267,15 +1563,50 @@ fn build_tree(
             }
         })
         .collect();
-    let entries = notes
-        .iter()
-        .map(|n| NoteEntry {
-            id: n.id.clone(),
-            title: n.title.clone().unwrap_or_default(),
-            modified: n.modified,
-        })
-        .collect();
+    let entries = notes.iter().map(|n| NoteEntry::of(n)).collect();
     (fnodes, entries)
+}
+
+/// (stem, ".ext") for an exported attachment. The extension is kept only when it is short and
+/// plain; otherwise it comes from the detected type.
+fn export_file_name(name: &str, mime: &str) -> (String, String) {
+    let from_mime = match mime {
+        "image/png" => ".png",
+        "image/jpeg" => ".jpg",
+        "image/gif" => ".gif",
+        "image/webp" => ".webp",
+        "application/pdf" => ".pdf",
+        _ => "",
+    };
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e))
+            if !s.is_empty()
+                && (1..=8).contains(&e.len())
+                && e.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+        {
+            (s.to_string(), format!(".{}", e.to_ascii_lowercase()))
+        }
+        _ => (name.to_string(), from_mime.to_string()),
+    };
+    let stem = if stem.trim().is_empty() {
+        "attachment".to_string()
+    } else {
+        stem
+    };
+    (stem, ext)
+}
+
+/// Percent-encode a path segment for a Markdown link (spaces and anything unusual).
+fn url_path(seg: &str) -> String {
+    let mut out = String::with_capacity(seg.len());
+    for b in seg.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// File-system-safe name (Windows + Unix): no separators, no reserved device names, unique.
@@ -1325,6 +1656,19 @@ impl Vault {
     pub fn force_parent_for_test(&mut self, oid: &str, parent: Option<&str>) {
         if let Some(o) = self.objs.get_mut(oid) {
             o.parent = parent.map(|s| s.to_string());
+        }
+    }
+
+    /// Test hook: make every saved version and trash entry `ms` older (simulates time passing).
+    #[doc(hidden)]
+    pub fn age_for_test(&mut self, ms: i64) {
+        for o in self.objs.values_mut() {
+            if o.kind == "rev" {
+                o.created -= ms;
+            }
+            if o.trashed > 0 {
+                o.trashed -= ms;
+            }
         }
     }
 }

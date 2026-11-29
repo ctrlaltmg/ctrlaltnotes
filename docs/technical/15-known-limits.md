@@ -27,6 +27,18 @@ order: 15
 * A raised Argon2 cost above the default does not propagate automatically to a second device (staged headers are capped at `max(local, default)`).
 * Android and iOS are **not** part of this Rust edition.
 
+## Note features
+
+* A **locked note's title** stays visible in the list and to anyone with the vault password; only its text is locked. Forgetting a note password loses that text: the vault password and recovery key do not open it.
+* **Attachments** are separate files, so the cloud sees their (1 KiB-rounded) sizes. GIF and PDF files are stored as they are (their metadata is not removed). JPEG orientation data is removed with the rest of the EXIF block, so a photo taken sideways may show rotated.
+* Deleted versions, attachments and notes leave small tombstone files (needed so the deletion syncs).
+* 0.1.0-alpha.1 skips saved versions and attachments as rejected files and drops the new flags if it edits a note: update every device.
+* The math renderer covers a TeX subset; unknown commands are shown as text.
+* **Import**:
+  * Apple Notes and OneNote need a third-party exporter, because neither app can export Markdown itself.
+  * Not read: Joplin `.jex`, encrypted backups, Evernote's encrypted text blocks, Notion databases (`.csv`) and ZIP64 archives. Unzip a ZIP64 archive and import the folder.
+  * Formatting with no Markdown equivalent (colours, fonts, layouts) is dropped; the text is kept.
+
 ## Platform notes
 
 * **Security-key unlock in the Mac app window** may be refused by Apple's WebKit for unsigned apps; the password and recovery key always work, and the web version supports security keys.

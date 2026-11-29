@@ -29,8 +29,10 @@ Every object carries a hybrid logical clock `hlc = (wall_ms, counter, device)`.
 3. `state.can` remembers the clock last seen in sync (`base`).
 4. If only one side moved past `base`, that side wins.
 5. If **both** moved and contents differ:
-    * **Notes**: the newer (by clock) wins; the other becomes a **conflict copy** (a new note), so no text is lost.
+    * **Field merge**: `state.can` also remembers a fingerprint of each object's **text** (title, body, name, lock) and of its **place and flags** (folder, pinned, favourite, archived, trash) at the last sync. Each part is taken from the side that changed it, so a pin, move or trash on one device and an edit on another are both kept, and the merged result is written as a new version.
+    * **Notes whose text changed on both sides**: the newer (by clock) wins; the other becomes a **conflict copy** (a new note), so no text is lost. A locked note's copy stays locked with the same password.
     * **Live vs tombstone**: live wins (an edit beats a delete).
+    * Objects synced before this version have no fingerprint yet: for them the newer side wins and a conflict copy is kept if the text differs, as before.
 6. A side **older than `base`** is a replay or rollback and never wins (see [pentest F-02](14-pentest-report.md)).
 
 ## Trust rules for remote files

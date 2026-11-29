@@ -33,7 +33,13 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 ## Features
 
 - **Markdown with live preview**: Markdown on the left, the formatted note on the right; tables, task lists, `==highlight==`, `++underline++`, `~~strike~~`, code blocks. Optional formatting toolbar.
-- **Folders and sub-folders**, drag and drop, instant search on your device.
+- **Folders and sub-folders**, drag and drop, instant search on your device, pinned notes, favourites, an archive and a trash you can undo.
+- **#tags, [[links]] between notes and a graph** of how your notes connect. A quick switcher (`Ctrl`/`Cmd` + `O`), templates and a daily note.
+- **Charts, flowcharts and math formulas** written as plain text, drawn by the app itself (nothing loaded from the internet).
+- **Images and files in notes**, encrypted like the text. Location and camera details are removed from photos before they are stored.
+- **Note history**: go back to an earlier version of any note.
+- **Lock a note with its own password**: it stays unreadable even while the vault is open.
+- **Import from most notes apps**: Evernote, Notion, Apple Notes, Google Keep, OneNote, Obsidian, Joplin, Bear, Standard Notes, Simplenote, Day One and more, with folders, tags and images. Everything is read on your computer and encrypted as it arrives. [How to import](https://ctrlaltnotes.com/docs/guide/import).
 - **Automatic encrypted sync**, on by default, with an on/off switch and interval in Settings.
 - **Unlock with a password, the recovery key, or a security key / fingerprint** (WebAuthn PRF: YubiKey, Touch ID, Windows Hello where the window allows it).
 - **Several vaults**: open a different vault folder from the unlock screen; each keeps its own sync location and settings.
