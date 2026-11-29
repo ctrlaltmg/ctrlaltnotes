@@ -161,7 +161,9 @@
       return s;
     }
     function table(n, depth) {
-      const rows = [...n.querySelectorAll('tr')].slice(0, 2000).map((tr) => [...tr.children].slice(0, 50).map((c) => inl(c, depth + 1).replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim()));
+      // A cell's `|` becomes `\|`. md.js splits cells on a `|` that has no `\` before it and then
+      // turns `\|` back into `|`, so a `\` in the text needs no escape of its own.
+      const rows = [...n.querySelectorAll('tr')].slice(0, 2000).map((tr) => [...tr.children].slice(0, 50).map((c) => inl(c, depth + 1).replace(/\s+/g, ' ').trim().split('|').join('\\|')));
       if (!rows.length) return '';
       const w = Math.max(...rows.map((r) => r.length)), pad = (r) => r.concat(Array(w - r.length).fill(''));
       return ['| ' + pad(rows[0]).join(' | ') + ' |', '|' + ' --- |'.repeat(w), ...rows.slice(1).map((r) => '| ' + pad(r).join(' | ') + ' |')].join('\n');
