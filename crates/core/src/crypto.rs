@@ -29,6 +29,10 @@ pub const MAGIC: &[u8; 4] = b"CAN1";
 pub const TYPE_NOTE: u8 = b'N';
 pub const TYPE_FOLDER: u8 = b'F';
 pub const TYPE_STATE: u8 = b'S';
+/// A saved earlier version of a note (note history).
+pub const TYPE_REV: u8 = b'R';
+/// A file attached to a note (image or other file).
+pub const TYPE_FILE: u8 = b'A';
 
 /// Plaintext is padded to a multiple of this (length hiding).
 pub const PAD_BLOCK: usize = 1024;
@@ -94,7 +98,12 @@ pub fn b64e(b: &[u8]) -> String {
 }
 
 pub fn b64d(s: &str) -> Result<Vec<u8>> {
-    if s.len() > (1 << 20) {
+    b64d_max(s, 1 << 20)
+}
+
+/// Like `b64d`, with an explicit cap on the encoded length (attachments are larger than keys).
+pub fn b64d_max(s: &str, max_encoded: usize) -> Result<Vec<u8>> {
+    if s.len() > max_encoded {
         return Err(malformed());
     }
     URL_SAFE_NO_PAD
@@ -238,7 +247,7 @@ fn subkey(mk: &[u8], salt: &[u8], typ: u8) -> Zeroizing<[u8; 32]> {
 }
 
 fn valid_type(t: u8) -> bool {
-    t == TYPE_NOTE || t == TYPE_FOLDER || t == TYPE_STATE
+    t == TYPE_NOTE || t == TYPE_FOLDER || t == TYPE_STATE || t == TYPE_REV || t == TYPE_FILE
 }
 
 pub fn seal(mk: &[u8], typ: u8, id_hex: &str, obj: &Value) -> Result<Vec<u8>> {
@@ -290,4 +299,116 @@ pub fn open_sealed(mk: &[u8], data: &[u8]) -> Result<(u8, String, Value)> {
         return Err(corrupt());
     }
     Ok((typ, hex::encode(oid), obj))
+}
+
+// ---------- note lock (a second password on one note) ----------
+// The body of a locked note is encrypted again, inside its sealed object:
+//     key  = Argon2id(note password, salt = random 16 B, default cost)
+//     blob = "v1$" m "$" t "$" p "$" b64(salt) "$" b64(nonce | ChaCha20-Poly1305(key, body, AAD))
+// It stays unreadable while the vault is open, in search, in sync and in conflict copies.
+// The AAD is a fixed context string (not the note id), so a conflict copy keeps working.
+const NOTE_LOCK_AAD: &[u8] = b"ctrlaltnotes/v1/note-lock";
+/// Encoded locked bodies may be at most this long (a 4 MiB body plus overhead, base64).
+pub const MAX_NOTE_LOCK_CHARS: usize = 6 * 1024 * 1024;
+
+/// A derived note-lock key, kept in memory only while that note is open.
+pub struct NoteKey {
+    pub key: Zeroizing<[u8; 32]>,
+    pub salt: Vec<u8>,
+    pub kdf: KdfParams,
+}
+
+fn note_kdf(kp: KdfParams, salt: &[u8]) -> Kdf {
+    Kdf {
+        alg: "argon2id".to_string(),
+        m: kp.m,
+        t: kp.t,
+        p: kp.p,
+        salt: b64e(salt),
+    }
+}
+
+/// Derive a fresh note key (new random salt) from a note password.
+pub fn note_key_new(password: &str, kdf: KdfParams) -> Result<NoteKey> {
+    let salt = random_bytes::<16>().to_vec();
+    let key = derive_kek(password, &salt, &note_kdf(kdf, &salt))?;
+    Ok(NoteKey { key, salt, kdf })
+}
+
+/// Encrypt a note body with an already-derived note key (fresh nonce every time).
+pub fn note_lock_seal(nk: &NoteKey, body: &str) -> Result<String> {
+    let nonce = random_bytes::<12>();
+    let ct = aead_encrypt(&nk.key[..], &nonce, body.as_bytes(), NOTE_LOCK_AAD)?;
+    let mut blob = nonce.to_vec();
+    blob.extend_from_slice(&ct);
+    Ok(format!(
+        "v1${}${}${}${}${}",
+        nk.kdf.m,
+        nk.kdf.t,
+        nk.kdf.p,
+        b64e(&nk.salt),
+        b64e(&blob)
+    ))
+}
+
+struct LockParts {
+    kdf: KdfParams,
+    salt: Vec<u8>,
+    blob: Vec<u8>,
+}
+
+fn note_lock_parse(s: &str) -> Result<LockParts> {
+    if s.len() > MAX_NOTE_LOCK_CHARS {
+        return Err(corrupt());
+    }
+    let parts: Vec<&str> = s.split('$').collect();
+    if parts.len() != 6 || parts[0] != "v1" {
+        return Err(corrupt());
+    }
+    let num = |x: &str| -> Result<i64> {
+        if x.is_empty() || x.len() > 8 || !x.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(corrupt());
+        }
+        x.parse::<i64>().map_err(|_| corrupt())
+    };
+    let kdf = validate_kdf("argon2id", num(parts[1])?, num(parts[2])?, num(parts[3])?)
+        .map_err(|_| corrupt())?;
+    let salt = b64d(parts[4]).map_err(|_| corrupt())?;
+    let blob = b64d_max(parts[5], MAX_NOTE_LOCK_CHARS).map_err(|_| corrupt())?;
+    if salt.len() != 16 || blob.len() < 12 + TAG_LEN {
+        return Err(corrupt());
+    }
+    Ok(LockParts { kdf, salt, blob })
+}
+
+/// Is this a well-formed locked body? (Validation of objects read from disk.)
+pub fn note_lock_valid(s: &str) -> bool {
+    note_lock_parse(s).is_ok()
+}
+
+/// Derive the key from the note password and decrypt. A wrong password is an `Auth` error.
+pub fn note_lock_open(password: &str, s: &str) -> Result<(NoteKey, Zeroizing<String>)> {
+    let lp = note_lock_parse(s)?;
+    let key = derive_kek(password, &lp.salt, &note_kdf(lp.kdf, &lp.salt))?;
+    let nk = NoteKey {
+        key,
+        salt: lp.salt,
+        kdf: lp.kdf,
+    };
+    let body = note_lock_open_with(&nk, s)?;
+    Ok((nk, body))
+}
+
+/// Decrypt with a key derived earlier (the note was unlocked in this session).
+pub fn note_lock_open_with(nk: &NoteKey, s: &str) -> Result<Zeroizing<String>> {
+    let lp = note_lock_parse(s)?;
+    if lp.salt != nk.salt {
+        return Err(cannot_unlock());
+    }
+    let pt = Zeroizing::new(
+        aead_decrypt(&nk.key[..], &lp.blob[..12], &lp.blob[12..], NOTE_LOCK_AAD)
+            .ok_or_else(cannot_unlock)?,
+    );
+    let text = std::str::from_utf8(&pt).map_err(|_| corrupt())?;
+    Ok(Zeroizing::new(text.to_string()))
 }

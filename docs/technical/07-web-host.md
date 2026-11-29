@@ -41,12 +41,12 @@ Preferences are stored next to the vault folder: `<vault>-settings.json` (per-va
 | Other local processes | 256-bit launch token, constant-time compare |
 | Token leakage via `ps` | Browser is opened with a private 0600 temp page that redirects, not with the token in argv |
 | CSRF | JSON-only `POST` with a bearer token; no cookies; no CORS headers ever |
-| XSS | CSP `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'`; no inline script or style |
+| XSS | CSP `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:`; no inline script or style (`blob:` only for attachment images decrypted in memory) |
 | Request smuggling | No chunked encoding, single `Content-Length`, no obsolete folding, no pipelining |
 | Resource exhaustion | Header ≤ 16 KiB, body ≤ 6 MiB, ≤ 32 connections, per-read and whole-request deadline (slowloris) |
 | Path attacks | No API accepts a path; paths come only from launch flags |
 
-Static files (`/`, `app.css`, `app.js`, `md.js`, `api.js`, `quick.js`, logos and icons) are compiled into the binary.
+Static files (`/`, `app.css`, `app.js`, `md.js`, `viz.js`, `import.js`, `api.js`, `quick.js`, logos and icons) are compiled into the binary.
 
 ## Not covered
 

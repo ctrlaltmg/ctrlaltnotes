@@ -881,3 +881,257 @@ fn tampered_app_state_falls_back_to_the_default_vault() {
     call(&s, "create_vault", json!({"password": PW})).unwrap();
     assert!(!busy.join("vault.json").exists());
 }
+
+// ------------------------------------------------------------------ roadmap features
+fn unlocked() -> (tempfile::TempDir, Arc<Service>) {
+    let (d, s) = setup();
+    call(&s, "create_vault", json!({"password": PW})).unwrap();
+    (d, s)
+}
+
+fn new_note(s: &Service, title: &str, body: &str) -> String {
+    call(s, "create_note", json!({"title": title, "body": body})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn new_commands_are_locked_when_the_vault_is_locked() {
+    let (_d, s) = unlocked();
+    call(&s, "lock", json!({})).unwrap();
+    let id = "0".repeat(32);
+    for (c, a) in [
+        ("set_note_flags", json!({"id": id, "pinned": true})),
+        ("archive", json!({})),
+        ("trash_item", json!({"id": id})),
+        ("trash", json!({})),
+        ("empty_trash", json!({})),
+        ("revisions", json!({"id": id})),
+        (
+            "add_attachment",
+            json!({"note": id, "name": "x", "data": "AA"}),
+        ),
+        ("get_attachment", json!({"id": id})),
+        ("lock_note", json!({"id": id, "password": PW})),
+        ("open_note", json!({"id": id, "password": PW})),
+        ("tags", json!({})),
+        ("graph", json!({})),
+        ("backlinks", json!({"id": id})),
+        ("import_files", json!({"files": []})),
+    ] {
+        assert_eq!(call(&s, c, a).unwrap_err(), ApiError::Locked, "{c}");
+    }
+}
+
+#[test]
+fn new_commands_validate_their_input() {
+    let (_d, s) = unlocked();
+    for (c, a) in [
+        ("set_note_flags", json!({"id": "../x", "pinned": true})),
+        (
+            "set_note_flags",
+            json!({"id": "0".repeat(32), "pinned": "yes"}),
+        ),
+        ("trash_item", json!({"id": 5})),
+        ("get_attachment", json!({"id": "zz"})),
+        (
+            "add_attachment",
+            json!({"note": "0".repeat(32), "name": "x", "data": "!!!"}),
+        ),
+        ("import_files", json!({"files": "not a list"})),
+        ("import_files", json!({"files": [{"path": 1, "text": "x"}]})),
+    ] {
+        assert!(matches!(call(&s, c, a), Err(ApiError::Bad(_))), "{c}");
+    }
+}
+
+#[test]
+fn flags_trash_history_and_tree_through_the_api() {
+    let (_d, s) = unlocked();
+    let a = new_note(&s, "Alpha", "one #tag [[Beta]]");
+    let b = new_note(&s, "Beta", "two");
+    call(
+        &s,
+        "set_note_flags",
+        json!({"id": a, "pinned": true, "favorite": true}),
+    )
+    .unwrap();
+    let t = call(&s, "tree", json!({})).unwrap();
+    assert_eq!(t["notes"][0]["id"], json!(a));
+    assert_eq!(t["notes"][0]["pinned"], json!(true));
+    assert_eq!(t["favorites"][0]["id"], json!(a));
+    call(
+        &s,
+        "update_note",
+        json!({"id": a, "body": "changed #tag [[Beta]]"}),
+    )
+    .unwrap();
+    let revs = call(&s, "revisions", json!({"id": a})).unwrap();
+    let rev = revs[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        call(&s, "get_revision", json!({"id": rev})).unwrap()["body"],
+        json!("one #tag [[Beta]]")
+    );
+    assert_eq!(
+        call(&s, "tags", json!({})).unwrap()[0],
+        json!({"tag": "tag", "count": 1})
+    );
+    assert_eq!(
+        call(&s, "backlinks", json!({"id": b})).unwrap()[0]["id"],
+        json!(a)
+    );
+    assert_eq!(
+        call(&s, "resolve_link", json!({"title": "beta"})).unwrap()["id"],
+        json!(b)
+    );
+    assert_eq!(
+        call(&s, "graph", json!({})).unwrap()["edges"],
+        json!([[a, b]])
+    );
+    call(&s, "trash_item", json!({"id": b})).unwrap();
+    assert_eq!(call(&s, "trash", json!({})).unwrap()[0]["id"], json!(b));
+    call(&s, "restore_item", json!({"id": b})).unwrap();
+    call(&s, "trash_item", json!({"id": b})).unwrap();
+    assert_eq!(
+        call(&s, "empty_trash", json!({})).unwrap()["count"],
+        json!(1)
+    );
+    call(&s, "set_note_flags", json!({"id": a, "archived": true})).unwrap();
+    assert_eq!(call(&s, "archive", json!({})).unwrap()[0]["id"], json!(a));
+}
+
+#[test]
+fn attachments_through_the_api_never_keep_photo_metadata() {
+    use ctrlaltnotes_core::crypto::{b64d, b64e};
+    let (_d, s) = unlocked();
+    let n = new_note(&s, "N", "");
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (t, d) in [
+        (&b"IHDR"[..], &[0u8; 13][..]),
+        (b"tEXt", b"GPS 51.5"),
+        (b"IEND", b""),
+    ] {
+        png.extend((d.len() as u32).to_be_bytes());
+        png.extend(t);
+        png.extend(d);
+        png.extend([0u8; 4]);
+    }
+    let r = call(
+        &s,
+        "add_attachment",
+        json!({"note": n, "name": "pic.png", "data": b64e(&png)}),
+    )
+    .unwrap();
+    assert_eq!(r["mime"], json!("image/png"));
+    let got = call(&s, "get_attachment", json!({"id": r["id"]})).unwrap();
+    let bytes = b64d(got["data"].as_str().unwrap()).unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("GPS"));
+    assert_eq!(
+        call(&s, "attachments", json!({"note": n}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    call(&s, "remove_attachment", json!({"id": r["id"]})).unwrap();
+    assert!(call(&s, "get_attachment", json!({"id": r["id"]})).is_err());
+}
+
+#[test]
+fn note_passwords_are_throttled_separately_from_the_vault() {
+    let (_d, s) = unlocked();
+    let n = new_note(&s, "Private", "hidden text");
+    const NPW: &str = "Another Separate Note Passphrase 7";
+    assert!(call(&s, "lock_note", json!({"id": n, "password": "weak"})).is_err());
+    call(&s, "lock_note", json!({"id": n, "password": NPW})).unwrap();
+    let got = call(&s, "get_note", json!({"id": n})).unwrap();
+    assert_eq!(
+        (got["locked"].clone(), got["body"].clone()),
+        (json!(true), json!(""))
+    );
+    for _ in 0..3 {
+        assert!(call(
+            &s,
+            "open_note",
+            json!({"id": n, "password": "Wrong Guess Passphrase 123"})
+        )
+        .is_err());
+    }
+    // throttled now: even the right note password is refused for a moment
+    assert!(matches!(
+        call(&s, "open_note", json!({"id": n, "password": NPW})),
+        Err(ApiError::Throttled(_))
+    ));
+    // ...but the vault itself is not affected
+    call(&s, "lock", json!({})).unwrap();
+    call(&s, "unlock", json!({"password": PW})).unwrap();
+    std::thread::sleep(Duration::from_millis(1100));
+    call(&s, "open_note", json!({"id": n, "password": NPW})).unwrap();
+    assert_eq!(
+        call(&s, "get_note", json!({"id": n})).unwrap()["body"],
+        json!("hidden text")
+    );
+    call(&s, "close_note", json!({"id": n})).unwrap();
+    assert_eq!(
+        call(&s, "get_note", json!({"id": n})).unwrap()["body"],
+        json!("")
+    );
+    call(&s, "remove_note_lock", json!({"id": n, "password": NPW})).unwrap();
+    assert_eq!(
+        call(&s, "get_note", json!({"id": n})).unwrap()["locked"],
+        json!(false)
+    );
+}
+
+#[test]
+fn import_through_the_api() {
+    let (_d, s) = unlocked();
+    let r = call(
+        &s,
+        "import_files",
+        json!({"folder": "From Obsidian", "files": [
+            {"path": "vault/Ideas/one.md", "text": "first #idea"},
+            {"path": "vault/two.md", "text": "second"},
+            {"path": "vault/.obsidian/workspace.json", "text": "{\"main\":{}}"}
+        ]}),
+    )
+    .unwrap();
+    assert_eq!(
+        (r["notes"].clone(), r["skipped"].clone()),
+        (json!(2), json!(1))
+    );
+    let t = call(&s, "tree", json!({})).unwrap();
+    assert_eq!(t["folders"][0]["name"], json!("From Obsidian"));
+    assert_eq!(
+        call(&s, "tag_notes", json!({"tag": "idea"})).unwrap()[0]["title"],
+        json!("one")
+    );
+}
+
+#[test]
+fn export_download_with_attachments_is_a_zip_counting_notes() {
+    use ctrlaltnotes_core::crypto::b64e;
+    let (_d, s) = unlocked();
+    let n = new_note(&s, "Pics", "");
+    let r = call(
+        &s,
+        "add_attachment",
+        json!({"note": n, "name": "a.bin", "data": b64e(b"xyz")}),
+    )
+    .unwrap();
+    call(
+        &s,
+        "update_note",
+        json!({"id": n, "body": format!("[a](attachment:{})", r["id"].as_str().unwrap())}),
+    )
+    .unwrap();
+    let d = call(&s, "export_download", json!({"ids": [n]})).unwrap();
+    assert_eq!(
+        d["mime"],
+        json!("application/zip"),
+        "a note with files is zipped"
+    );
+    assert_eq!(d["count"], json!(1));
+}

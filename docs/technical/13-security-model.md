@@ -31,7 +31,8 @@ Note titles, bodies, folder names and the folder structure, **at rest** and **in
 * Web host and CSP: see [Web host](07-web-host.md).
 * Desktop: no server, no open port, one IPC command, native dialogs in Rust, scoped permissions.
 * Password policy (NIST SP 800-63B-4): [details](05-password-policy.md).
-* Selection-based export; destination chosen natively; exported plaintext is the user's responsibility.
+* Selection-based export; destination chosen natively; exported plaintext is the user's responsibility. Locked notes are exported as a placeholder, never as text.
+* Note features ([details](20-note-features.md)): photo location data removed before an attachment is stored; attachment type taken from the bytes; images shown only through in-memory `blob:` URLs (CSP `img-src 'self' blob:`), revoked on lock; tags, links and the graph built in memory only; locked notes never indexed; a separate back-off for note passwords; trash emptied after 30 days; charts and math drawn without HTML strings, inline styles or third-party code. Imports are read on the device only: zips are unpacked in memory within fixed limits (a zip bomb is stopped), XML and HTML go through `DOMParser`'s inert documents (no scripts, no network, no external entities), and paths in an export are never used as file-system paths.
 
 ## Standards followed
 

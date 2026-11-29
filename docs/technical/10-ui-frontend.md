@@ -5,7 +5,7 @@ order: 10
 ---
 # Front end
 
-`ui/` has no framework and no build step: `index.html`, `app.css`, and four scripts loaded in order: `md.js`, `api.js`, `quick.js`, `app.js`.
+`ui/` has no framework and no build step: `index.html`, `app.css`, and six scripts loaded in order: `viz.js` (charts, flowcharts, math), `md.js`, `import.js` (reading exports of other apps, see [Note features](20-note-features.md#import)), `api.js`, `quick.js`, `app.js`.
 
 ## Rules
 
@@ -18,7 +18,8 @@ order: 10
 
 * Block elements: headings, paragraphs, lists (ordered, unordered, task lists), quotes, fenced code, tables, rules.
 * Inline: `**bold**`, `*italic*`, `__bold__`, `_italic_`, `~~strike~~`, `` `code` ``, `++underline++`, `==highlight==`, links.
-* Links only for `http:`, `https:`, `mailto:`; a `mailto:` query (cc, bcc, body) is stripped. Images are never loaded; they are shown as links.
+* Links only for `http:`, `https:`, `mailto:`; a `mailto:` query (cc, bcc, body) is stripped. Remote and `data:` images are never loaded; they are shown as links.
+* Extras: `#tags` (chips), `[[links]]`, `![](attachment:<id>)` images, ` ```chart ` / ` ```flow ` blocks and `$math$` / `$$` blocks (via `viz.js`). What a tag, link or attachment does is passed in by `app.js` as `renderMarkdown(text, {image, attachment, tag, wikilink})`; without it they are plain marked text, so `md.js` can never fetch anything by itself. See [Note features](20-note-features.md).
 * **Work limits**: input shortened above 500,000 characters; lines are hard-wrapped at 4,000; inline text is processed in chunks of 2,000; a per-render regex budget; blockquote depth ≤ 8; tables ≤ 100 columns. This stopped the regular-expression and stack attacks found in the [pentest](14-pentest-report.md).
 
 ## Editor
@@ -32,6 +33,10 @@ order: 10
 * Toolbar actions and shortcuts insert Markdown at the selection of the editor, they do not create rich text.
 * Autosave a moment after typing stops; failures are shown in the status line.
 * **No scrollbars**: `scrollbar-width:none`, `::-webkit-scrollbar{display:none}`; wheel, trackpad, touch and keyboard still scroll, the caret is followed, and `overscroll-behavior: contain` stops at the ends.
+
+* **Sidebar views** under the search box: **Today** (daily note), **Graph**, **Tags**, **Archive**, **Trash**. Favourites are listed above the tree; pinned and locked notes are marked.
+* **Note bar** above the title: pin, favourite, and **⋯** (rename, archive, history, lock, move, trash). A locked note shows a password form instead of the editor; a note in the trash is read-only with **Restore**. Notes that link to the open note are listed under it.
+* **Quick switcher**: `Ctrl/Cmd+O`.
 
 ## Screens
 

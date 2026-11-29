@@ -34,6 +34,16 @@ security key secret ─HKDF(vault_id,"…/quick")► KEK_q ───┘        �
 * A new **recovery key** is issued on every password change.
 * Per-file subkeys mean a nonce collision in one file cannot affect another.
 
+## Note lock (a second password on one note)
+
+```text
+note password --NFKC--> Argon2id(random 16-byte salt, 64 MiB, t=3, p=4) --> note key (32 B)
+locked = "v1$" m "$" t "$" p "$" b64url(salt) "$" b64url(nonce || ChaCha20-Poly1305(note key, body, AAD))
+AAD    = "ctrlaltnotes/v1/note-lock"
+```
+
+The result is stored inside the note's sealed object, so it is encrypted twice. Every save while the note is open uses a fresh nonce. The derived key is kept in memory only while the note is open (`Zeroizing`), and is dropped on **Lock again**, on trash and on vault lock. The AAD is a fixed string rather than the note id, so a sync conflict copy of a locked note opens with the same password; the outer seal already binds the object to its id. Cost parameters read from a file are checked against the same bounds as the vault header. A wrong password is an authentication error and goes through the note-password back-off.
+
 ## Why these defaults
 
 * **Argon2id** resists GPU and ASIC guessing; 64 MiB / t=3 / p=4 is above the OWASP minimum (19 MiB / t=2 / p=1).

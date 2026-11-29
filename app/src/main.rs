@@ -47,6 +47,21 @@ fn host_path(app: &AppHandle, cmd: &str, args: &Value) -> Result<Option<PathBuf>
         ("export_markdown", _) => dialog
             .set_title("Export unencrypted Markdown files to…")
             .blocking_pick_folder(),
+        ("save_attachment", _) => {
+            // the page only suggests a file name; the user chooses the place
+            let name: String = args
+                .get("name")
+                .and_then(|n| n.as_str())
+                .unwrap_or("attachment")
+                .chars()
+                .filter(|c| !"/\\:*?\"<>|".contains(*c) && !c.is_control())
+                .take(120)
+                .collect();
+            dialog
+                .set_title("Save the attachment (unencrypted) as…")
+                .set_file_name(if name.is_empty() { "attachment" } else { &name })
+                .blocking_save_file()
+        }
         _ => return Ok(None),
     };
     match picked {
@@ -75,7 +90,7 @@ async fn rpc(
                 return Err(ApiError::Bad("lock the vault first".to_string()));
             }
         }
-        if cmd == "export_markdown" {
+        if cmd == "export_markdown" || cmd == "save_attachment" {
             // do not even show a dialog if the vault is locked
             let st = svc.dispatch("status", &Value::Object(Default::default()), None)?;
             if st.get("unlocked").and_then(|u| u.as_bool()) != Some(true) {

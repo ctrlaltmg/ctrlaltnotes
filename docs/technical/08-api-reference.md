@@ -46,17 +46,49 @@ HTTP status codes: 200, 400 (bad request), 401 (token), 403 (host/origin), 404, 
 
 | Command | Arguments | Result |
 |---|---|---|
-| `tree` | none | nested `{folders:[{id,name,folders,notes}], notes:[{id,title,modified}]}` |
-| `get_note` | `id` | `{id,title,body,parent,created,modified}` |
+| `tree` | none | nested `{folders:[{id,name,folders,notes}], notes:[…], favorites:[…]}`; a note entry is `{id,title,modified,pinned,favorite,locked,archived}`. Archived and trashed notes are left out |
+| `get_note` | `id` | `{id,title,body,parent,created,modified,pinned,favorite,archived,trashed,locked,open}`; also for a note in the trash (read-only). A locked note has an empty `body` unless `open` |
 | `create_note` | `title?`, `body?`, `parent?` | `{id}` |
 | `create_folder` | `name`, `parent?` | `{id}` (nesting ≤ 64) |
 | `update_note` | `id`, `body?`, `title?` | `{ok}` |
 | `rename_folder` | `id`, `name` | `{ok}` |
 | `move_item` | `id`, `parent` (or null) | `{ok}`; refuses cycles |
-| `delete_item` | `id` | `{ok}`; writes a tombstone so deletes sync |
+| `delete_item` | `id` | `{ok}`; deletes for good (tombstone). The UI uses `trash_item` |
 | `search` | `query` (≤ 200 chars) | list of `{id,title,modified}`; in memory only |
 
 `id` and `parent` are 32 lowercase hex characters.
+
+## Note features
+
+See [Note features](20-note-features.md). Every `id` / `note` argument must be a 32-hex object id.
+
+| Command | Arguments | Result |
+|---|---|---|
+| `set_note_flags` | `id`, any of `pinned`, `favorite`, `archived` (bool) | `{ok}` |
+| `archive` | none | list of note entries |
+| `trash_item` / `restore_item` | `id` | `{ok}`; a folder takes everything inside with it |
+| `trash` | none | `[{id,type,title,trashed}]`, newest first |
+| `delete_forever` | `id` (must be in the trash) | `{ok}` |
+| `empty_trash` | none | `{count}` |
+| `revisions` | `id` | `[{id,created,title,chars}]`, newest first |
+| `get_revision` | `id` | `{title,body}` |
+| `restore_revision` | `id` | `{id}` of the note |
+| `add_attachment` | `note`, `name`, `data` (base64url, ≤ 4 MB decoded) | `{id,name,mime,bytes}`; metadata removed |
+| `attachments` | `note` | list of `{id,name,mime,bytes}` |
+| `get_attachment` | `id` | `{name,mime,data}` |
+| `save_attachment` | `id`, `name` (suggested); path from a native save dialog | `{ok}` (desktop only; not inside the vault folder) |
+| `remove_attachment` | `id` | `{ok}` |
+| `lock_note` | `id`, `password` (password policy applies) | `{ok}`; refused if the note has attachments |
+| `open_note` | `id`, `password` | `{ok}`; throttled separately from the vault |
+| `close_note` | `id` | `{ok}` |
+| `remove_note_lock` | `id`, `password` | `{ok}`; throttled |
+| `tags` | none | `[{tag,count}]` |
+| `tag_notes` | `tag` | list of note entries (`#a` includes `#a/b`) |
+| `backlinks` | `id` | list of note entries that link to it |
+| `resolve_link` | `title` | `{id}` or `{id: null}` |
+| `graph` | none | `{nodes:[{id,title,links}], edges:[[from,to]]}` |
+| `import_files` | `files` (≤ 5000 × `{path,text}`), `folder?`, `into?` (folder id) | `{notes,folders,skipped,folder,refs}`; `refs` = `[{note, refs:[[link, path]]}]`, the files of the export each note links to (`*/name` = find by file name) |
+| `import_attachment` | `note`, `links` (≤ 500, as returned in `refs`), `name`, `data` (base64url, ≤ 4 MB) | `{id,name,mime,bytes}`; the file becomes an attachment (metadata removed) and those links point to it |
 
 ## Sync
 
@@ -79,7 +111,7 @@ HTTP status codes: 200, 400 (bad request), 401 (token), 403 (host/origin), 404, 
 | `export_markdown` | `ids` (32-hex array; absent = everything); folder from native dialog | `{count}` (desktop) |
 | `export_download` | `ids` | `{name, mime, count, data}` where `data` is base64url; a single note returns the `.md`, anything else a `.zip` (≤ 32 MiB) |
 
-A selected folder includes everything inside it. An empty `ids` array is an error.
+A selected folder includes everything inside it. An empty `ids` array is an error. A note's attachments are written to a `<note> files` folder beside its `.md`, and its `attachment:` links become relative links to them (a note with attachments is therefore always a `.zip` in `export_download`). `count` is the number of notes.
 
 ## Security key
 

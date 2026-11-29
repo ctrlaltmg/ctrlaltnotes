@@ -32,7 +32,7 @@ Canonical JSON: sorted keys, compact separators, ASCII-escaped.
 ```text
 offset  size  field
 0       4     magic "CAN1"
-4       1     type (note, folder, ...)
+4       1     type: N note, F folder, R saved version, A attachment, S sync state
 5       16    object id
 21      32    per-file random salt
 53      12    nonce
@@ -47,15 +47,24 @@ offset  size  field
 
 `u32 length || canonical JSON`, padded with zeros to a multiple of 1 KiB, so file sizes only reveal rounded lengths.
 
-The JSON holds: `id`, `kind`, `parent`, `title` / `body` (notes) or `name` (folders), `deleted`, `created`, `modified`, and the hybrid logical clock `hlc = [wall_ms, counter, device]`.
+The JSON holds: `id`, `type`, `parent`, `deleted`, `created`, `modified`, the hybrid logical clock `hlc = [wall_ms, counter, device]`, and per type:
 
-Limits: body ≤ 4 MiB; names and titles are cleaned (control characters, length).
+| Type | Fields |
+|---|---|
+| note (`N`) | `title`, `body`; optional `pinned`, `favorite`, `archived` (bool), `trashed` (ms, > 0), `locked` (the body encrypted with a note password; `body` is then empty) |
+| folder (`F`) | `name`; optional `trashed` |
+| saved version (`R`) | `title`, `body`; `parent` = the note |
+| attachment (`A`) | `name`, `mime` (one of PNG, JPEG, GIF, WebP, PDF, octet-stream), `data` (base64url); `parent` = the note |
+
+Optional fields are written only when set, so a note without them is byte-for-byte what 0.1.0-alpha.1 wrote. Every field is validated when a file is read (types, lengths, a well-formed `locked` value, no flags on the wrong type, versions and attachments must have a parent); anything else is rejected as corrupt.
+
+Limits: body ≤ 4 MiB; attachment ≤ 4 MiB before encoding; names and titles are cleaned (control characters, length). See [Note features](20-note-features.md).
 
 ## Device-local files
 
 | File | Content | Synced? |
 |---|---|---|
-| `state.can` | Which clock value of every object was last in sync (used to detect concurrent edits) | **Never** |
+| `state.can` | Which clock value of every object was last in sync, and a fingerprint of its text and of its place/flags at that moment (used to detect and merge concurrent edits) | **Never** |
 | `quick.json` | Security-key slot: wrapped master key + credential metadata | **Never** |
 | `vault.json.pending` | A newer header seen in the sync folder, adopted at the next unlock only if it authenticates | Written by sync |
 

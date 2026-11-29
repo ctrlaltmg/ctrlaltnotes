@@ -12,7 +12,10 @@ pub mod bundle;
 pub mod crypto;
 pub mod error;
 pub mod fsutil;
+pub mod import;
 pub mod json;
+pub mod knowledge;
+pub mod media;
 pub mod policy;
 pub mod quick;
 pub mod sync;
@@ -34,6 +37,23 @@ pub mod fuzzing {
     /// Length-prefix padding check run on every decrypted object.
     pub fn unpad(padded: &[u8]) -> crate::Result<&[u8]> {
         crate::crypto::unpad(padded)
+    }
+
+    /// Validation of a decrypted object (notes, folders, saved versions, attachments). On
+    /// success the object must serialise and read back to exactly the same value.
+    pub fn object_json(typ: u8, json: &[u8]) -> bool {
+        const ID: &str = "0123456789abcdef0123456789abcdef";
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(json) else {
+            return false;
+        };
+        match crate::vault::Obj::from_value_for_fuzzing(&v, typ, ID) {
+            Ok(o) => {
+                let again = crate::vault::Obj::from_value_for_fuzzing(&o.to_value(), typ, ID);
+                assert_eq!(again.as_ref(), Ok(&o), "object does not round-trip");
+                true
+            }
+            Err(_) => false,
+        }
     }
 }
 

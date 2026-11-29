@@ -9,7 +9,8 @@
   const S = { tree: null, sel: null, note: null, open: new Set(), preview: false, q: '', nav: false,
               sync: null, syncLabel: '', canPick: false, idle: 300, quick: false, theme: 'dark', vaultCustom: false, vaultLabel: '',
               set: { auto_sync: true, sync_interval: 60, live_preview: true, toolbar: true, start_note: 'blank', auto_lock: 300 },
-              timer: null, dirty: false, view: '', syncing: false, syncTimer: null, lastEdit: 0 };
+              timer: null, dirty: false, view: '', syncing: false, syncTimer: null, lastEdit: 0,
+              side: 'tree', tag: '', blobs: new Map() };
 
   /* Large logo (icon followed by the name) for the lock screens; a light and a dark variant. */
   const brand = () => h('div', { class: 'logo', role: 'img', 'aria-label': 'CtrlAltNotes' },
@@ -42,7 +43,9 @@
   }
   function wipe() {            // drop decrypted content from the DOM and from memory
     clearTimeout(S.timer); clearInterval(S.syncTimer); S.dirty = false;
-    S.note = null; S.tree = null; S.sel = null; S.preview = false; S.q = '';
+    S.note = null; S.tree = null; S.sel = null; S.preview = false; S.q = ''; S.side = 'tree'; S.tag = '';
+    for (const u of S.blobs.values()) URL.revokeObjectURL(u);      // decrypted images leave memory too
+    S.blobs.clear();
     document.querySelectorAll('.ov,.menu,.toast').forEach((n) => n.remove());
     clear($app);
   }
@@ -220,6 +223,7 @@
     return svg;
   }
   const ICON_SIDEBAR = () => svgIcon(['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2.5 }], ['line', { x1: 9, y1: 4, x2: 9, y2: 20 }]);
+  const ICON_PIN = () => svgIcon(['path', { d: 'M9 4h6l-1 6 3 3H7l3-3z' }], ['line', { x1: 12, y1: 13, x2: 12, y2: 20 }]);
   const ICON_LOCK = () => svgIcon(['rect', { x: 5, y: 11, width: 14, height: 9, rx: 2 }], ['path', { d: 'M8 11V8a4 4 0 0 1 8 0v3' }]);
   const SIDE_MIN = 280;
   const sideMax = () => Math.max(SIDE_MIN, Math.floor(window.innerWidth / 4));       // at most 1/4 of the window (never below the start width)
@@ -279,9 +283,13 @@
     });
     treeBox.addEventListener('dragleave', (e) => { if (!treeBox.contains(e.relatedTarget)) treeBox.classList.remove('droproot'); });
     treeBox.addEventListener('drop', (e) => { if (!S.drag || !canDrop(null)) return; e.preventDefault(); treeBox.classList.remove('droproot'); doMove(null); });
+    const nb = (label, title, fn) => h('button', { type: 'button', title, onclick: fn }, label);   // the visible word is the accessible name
+    const navs = h('div', { class: 'navs', role: 'toolbar', 'aria-label': 'Views' },
+      nb('Today', 'Today’s daily note', openToday), nb('Graph', 'Graph of linked notes', openGraph),
+      nb('Tags', 'Browse tags', () => setSide('tags')), nb('Archive', 'Archived notes', () => setSide('archive')), nb('Trash', 'Trash', () => setSide('trash')));
     const side = h('aside', {},
       h('div', { class: 'sidelogo', role: 'img', 'aria-label': 'CtrlAltNotes' }, h('img', { class: 'logo-l', src: 'logo.svg', alt: '' }), h('img', { class: 'logo-d', src: 'logo-dark.svg', alt: '' }), h('img', { class: 'sidemark', src: 'icon.svg', alt: '' })),
-      q, treeBox,
+      q, navs, treeBox,
       h('div', { class: 'sfoot' },
         h('button', { id: 'side-toggle', class: 'icon', onclick: toggleSide }, ICON_SIDEBAR()),
         h('button', { class: 'lockbtn', onclick: lockNow, title: 'Ctrl/Cmd+L' }, 'Lock'),
@@ -307,16 +315,70 @@
 
   function flat(node, depth, out) { for (const f of node.folders) { out.push([f, depth]); flat(f, depth + 1, out); } return out; }
 
+  function setSide(v, tag) {
+    S.side = v; S.tag = tag || ''; S.q = ''; const q = document.querySelector('.search'); if (q) q.value = '';
+    if (!S.sideOpen) toggleSide();
+    renderTree();
+  }
+  const vhead = (title, extra) => h('div', { class: 'vhead' },
+    h('button', { type: 'button', class: 'back', 'aria-label': 'Back to all notes', onclick: () => setSide('tree') }, '‹ All notes'),
+    h('span', { class: 'vt' }, title), extra || null);
+  let treeGen = 0;
   async function renderTree() {
-    const box = document.getElementById('tree'); if (!box) return; clear(box);
+    const real = document.getElementById('tree'); if (!real) return;
+    // rows are built off-screen; only the newest call is drawn (two redraws may overlap)
+    const gen = ++treeGen, box = document.createDocumentFragment();
+    try { await fillTree(box); } finally { if (gen === treeGen && real.isConnected) { clear(real); real.append(box); } }
+  }
+  async function fillTree(box) {
     if (S.q.trim()) {
       const res = await A('search', { query: S.q.trim() });
       if (!res.length) box.append(h('div', { class: 'empty' }, 'No matches'));
       for (const n of res) box.append(noteRow(n));
       return;
     }
+    if (S.side === 'tags') {
+      const tags = await A('tags'); box.append(vhead('Tags'));
+      if (!tags.length) box.append(h('div', { class: 'empty' }, 'No tags yet. Write #tag anywhere in a note.'));
+      for (const t of tags) box.append(h('div', { class: 'row', role: 'treeitem', tabindex: '0', onclick: () => setSide('tag', t.tag), onkeydown: (e) => { if (e.key === 'Enter') setSide('tag', t.tag); } },
+        h('span', { class: 'caret' }, '#'), h('span', { class: 't' }, t.tag), h('span', { class: 'count' }, String(t.count))));
+      return;
+    }
+    if (S.side === 'tag') {
+      const res = await A('tag_notes', { tag: S.tag }); box.append(vhead('#' + S.tag));
+      if (!res.length) box.append(h('div', { class: 'empty' }, 'No notes with this tag.'));
+      for (const n of res) box.append(noteRow(n));
+      return;
+    }
+    if (S.side === 'archive') {
+      const res = await A('archive'); box.append(vhead('Archive'));
+      if (!res.length) box.append(h('div', { class: 'empty' }, 'Nothing archived. Archived notes leave the list but stay searchable.'));
+      for (const n of res) box.append(noteRow(n));
+      return;
+    }
+    if (S.side === 'trash') {
+      const res = await A('trash');
+      box.append(vhead('Trash', res.length ? h('button', { type: 'button', class: 'del', onclick: emptyTrash }, 'Empty') : null));
+      if (!res.length) box.append(h('div', { class: 'empty' }, 'The trash is empty. Deleted items stay here for 30 days.'));
+      for (const t of res) {
+        const act = (e) => { e.stopPropagation(); menu(e.clientX, e.clientY, [['Restore', () => restoreItem(t.id)], ['Delete for good…', () => deleteForever(t), 'del']]); };
+        box.append(h('div', { class: 'row' + (S.sel === t.id ? ' sel' : ''), role: 'treeitem', tabindex: '0',
+          onclick: () => { if (t.type === 'note') openNote(t.id); }, oncontextmenu: (e) => { e.preventDefault(); act(e); } },
+          h('span', { class: 'caret' }, t.type === 'folder' ? '▸' : ''), h('span', { class: 't' }, (t.title || 'Untitled')),
+          h('span', { class: 'count' }, ago(t.trashed)),
+          h('button', { class: 'm', 'aria-label': 'Trash actions', onclick: act }, '⋯')));
+      }
+      return;
+    }
     if (!S.tree.folders.length && !S.tree.notes.length) { box.append(h('div', { class: 'empty' }, 'No notes yet.')); return; }
+    if ((S.tree.favorites || []).length) {
+      box.append(h('div', { class: 'shead' }, 'Favourites'), ...S.tree.favorites.map((n) => noteRow(n)), h('div', { class: 'shead' }, 'Notes'));
+    }
     box.append(...nodeRows(S.tree));
+  }
+  function ago(ms) {
+    const d = Math.floor((Date.now() - ms) / 86400000);
+    return d <= 0 ? 'today' : d === 1 ? '1 day ago' : d + ' days ago';
   }
   function nodeRows(node) {
     const rows = [];
@@ -344,6 +406,9 @@
       onkeydown: (e) => { if (e.key === 'Enter') openNote(n.id); },
       oncontextmenu: (e) => { e.preventDefault(); itemMenu(e.clientX, e.clientY, n, 'note'); } },
       h('span', { class: 'caret' }), h('span', { class: 't' }, n.title || 'Untitled'),
+      n.locked ? h('span', { class: 'badge', title: 'Locked with its own password', 'aria-label': 'locked' }, ICON_LOCK()) : null,
+      n.pinned ? h('span', { class: 'badge', title: 'Pinned', 'aria-label': 'pinned' }, ICON_PIN()) : null,
+      n.archived ? h('span', { class: 'count' }, 'archived') : null,
       h('button', { class: 'm', 'aria-label': 'Note actions', onclick: (e) => { e.stopPropagation(); itemMenu(e.clientX, e.clientY, n, 'note'); } }, '⋯'));
     dragRow(row, n.id, 'note');
     if (parentId !== undefined) {                                  // dropping on a note = move next to it (same folder)
@@ -389,20 +454,58 @@
     const items = [];
     if (kind === 'folder') items.push(['New note here', () => newItem('note', item.id)], ['New subfolder', () => newItem('folder', item.id)],
       ['Rename', async () => { const v = await ask('Folder name', item.name); if (v) { await A('rename_folder', { id: item.id, name: v }); await refresh(); } }]);
-    else items.push(['Rename', async () => { const v = await ask('Title', item.title); if (v) { await A('update_note', { id: item.id, title: v }); if (S.sel === item.id) await openNote(item.id); else await refresh(); } }]);
-    items.push(['Move to…', () => moveMenu(x, y, item)], ['Delete', async () => {
-      const v = await ask('Type DELETE to confirm', ''); if (v !== 'DELETE') return;
-      await A('delete_item', { id: item.id }); if (S.sel === item.id) { S.sel = null; S.note = null; } await refresh(); renderDoc();
-    }, 'del']);
+    else {
+      items.push(['Rename', async () => { const v = await ask('Title', item.title); if (v) { await A('update_note', { id: item.id, title: v }); if (S.sel === item.id) await openNote(item.id); else await refresh(); } }],
+        [item.pinned ? 'Unpin' : 'Pin to top', () => setFlag(item.id, { pinned: !item.pinned })],
+        [item.favorite ? 'Remove from favourites' : 'Add to favourites', () => setFlag(item.id, { favorite: !item.favorite })],
+        [item.archived ? 'Move out of the archive' : 'Archive', () => setFlag(item.id, { archived: !item.archived })]);
+      if (!item.locked) items.push(['History…', () => showHistory(item.id)]);
+      items.push(item.locked ? ['Remove note lock…', () => removeLock(item.id)] : ['Lock with a password…', () => lockNote(item.id)]);
+    }
+    items.push(['Move to…', () => moveMenu(x, y, item)], ['Move to trash', () => trashItem(item.id), 'del']);
     menu(x, y, items);
+  }
+  async function setFlag(id, flags) {
+    try { await A('set_note_flags', Object.assign({ id }, flags)); if (S.sel === id) S.note = await A('get_note', { id }); await refresh(); renderDoc(); }
+    catch (e) { toast(e.message); }
+  }
+  async function trashItem(id) {
+    await flush();
+    try {
+      await A('trash_item', { id });
+      if (S.sel === id) { S.sel = null; S.note = null; renderDoc(); }
+      await refresh(); toastUndo('Moved to the trash.', async () => { await A('restore_item', { id }); await refresh(); });
+    } catch (e) { toast(e.message); }
+  }
+  function toastUndo(msg, undo) {
+    const b = h('button', { type: 'button', onclick: async () => { t.remove(); try { await undo(); } catch (e) { toast(e.message); } } }, 'Undo');
+    const t = h('div', { class: 'toast', role: 'status' }, msg + ' ', b); document.body.append(t); setTimeout(() => t.remove(), 6000);
+  }
+  async function restoreItem(id) { try { await A('restore_item', { id }); await refresh(); if (S.sel === id) await openNote(id); toast('Restored.'); } catch (e) { toast(e.message); } }
+  async function deleteForever(t) {
+    const v = await ask('Delete “' + (t.title || 'Untitled') + '” for good? Type DELETE', ''); if (v !== 'DELETE') return;
+    try { await A('delete_forever', { id: t.id }); if (S.sel === t.id) { S.sel = null; S.note = null; renderDoc(); } await refresh(); } catch (e) { toast(e.message); }
+  }
+  async function emptyTrash() {
+    const v = await ask('Empty the trash? This cannot be undone. Type DELETE', ''); if (v !== 'DELETE') return;
+    try { const r = await A('empty_trash'); S.sel = null; S.note = null; renderDoc(); await refresh(); toast('Deleted ' + r.count + ' item(s) for good.'); } catch (e) { toast(e.message); }
   }
   function moveMenu(x, y, item) {
     const dests = [['Top level', null, 0], ...flat(S.tree, 1, []).map(([f, d]) => [f.name, f.id, d])];
     setTimeout(() => menu(x, y, dests.map(([name, id, d]) => ['  '.repeat(d) + name, async () => { try { await A('move_item', { id: item.id, parent: id }); await refresh(); } catch (e) { toast(e.message); } }])), 0);
   }
   async function newItem(kind, parent) {
-    const name = await ask(kind === 'note' ? 'Note title' : 'Folder name', ''); if (name === null) return;
-    const r = await A(kind === 'note' ? 'create_note' : 'create_folder', kind === 'note' ? { title: name || 'Untitled', parent } : { name: name || 'Untitled', parent });
+    const tpls = kind === 'note' ? templates() : [];
+    let pick = null;
+    if (tpls.length) {
+      pick = h('select', { 'aria-label': 'Template' }, h('option', { value: '' }, 'Blank note'), ...tpls.map((t) => h('option', { value: t.id }, t.title || 'Untitled')));
+    }
+    const r0 = await dialog(kind === 'note' ? 'Note title' : 'Folder name', [{ name: 'v', label: kind === 'note' ? 'Note title' : 'Folder name', value: '' }], 'OK',
+      pick ? h('label', { class: 'tplrow' }, 'Template ', pick) : null);
+    if (!r0) return; const name = r0.v;
+    let body = '';
+    if (pick && pick.value) { try { body = fillTemplate((await A('get_note', { id: pick.value })).body, name || 'Untitled'); } catch (e) { toast(e.message); } }
+    const r = await A(kind === 'note' ? 'create_note' : 'create_folder', kind === 'note' ? { title: name || 'Untitled', parent, body } : { name: name || 'Untitled', parent });
     if (parent) S.open.add(parent);
     await refresh(); if (kind === 'note') await openNote(r.id);
   }
@@ -482,7 +585,8 @@
             return sel;
           })()));
       /* Data */
-      body.append(h('h3', {}, 'Data'), h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, 'Export to Markdown files'), h('small', {}, S.canPick ? 'Choose which folders and notes to export. Exported files are NOT encrypted.' : 'Choose which folders and notes to export. Your browser saves them to its Downloads folder. They are NOT encrypted.')), h('button', { onclick: () => { close(); exportMd(); } }, 'Export…')));
+      body.append(h('h3', {}, 'Data'), h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, 'Import notes'), h('small', {}, 'From Evernote, Notion, Obsidian, Apple Notes, Google Keep, OneNote, Joplin, Bear, Standard Notes, Simplenote, Day One and more: a .zip, an .enex or a folder. Everything is encrypted as it is imported.')), h('button', { onclick: () => { close(); importNotes(); } }, 'Import…')),
+        h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, 'Export to Markdown files'), h('small', {}, S.canPick ? 'Choose which folders and notes to export. Exported files are NOT encrypted.' : 'Choose which folders and notes to export. Your browser saves them to its Downloads folder. They are NOT encrypted.')), h('button', { onclick: () => { close(); exportMd(); } }, 'Export…')));
     };
     async function enrollQuick() {
       const r = await dialog('Set up security key / fingerprint', [{ name: 'pw', label: 'Current password', type: 'password' }, { name: 'label', label: 'Name (e.g. YubiKey)', value: 'Security key' }], 'Continue',
@@ -612,33 +716,59 @@
     ['Hi', 'Highlight', wrap('==', '==', 'highlight')], ['</>', 'Inline code', wrap('`', '`', 'code')], null,
     ['H1', 'Heading 1', prefixLines('# ')], ['H2', 'Heading 2', prefixLines('## ')], ['H3', 'Heading 3', prefixLines('### ')], null,
     ['• List', 'Bulleted list', prefixLines('- ')], ['1. List', 'Numbered list', prefixLines('', true)], ['☑ Task', 'Task list', prefixLines('- [ ] ')], ['❝', 'Quote', prefixLines('> ')], null,
-    ['Link', 'Link (Ctrl/Cmd+K)', link, 'k'], ['Code block', 'Code block', block('\n```\n', '\n```\n')],
-    ['Table', 'Table', insertAt('\n| Column 1 | Column 2 |\n|---|---|\n| Cell | Cell |\n')], ['―', 'Horizontal rule', insertAt('\n\n---\n\n')]];
+    ['Link', 'Link (Ctrl/Cmd+K)', link, 'k'], ['[[ ]]', 'Link to a note', wrap('[[', ']]', 'Note title')], ['Code block', 'Code block', block('\n```\n', '\n```\n')],
+    ['Table', 'Table', insertAt('\n| Column 1 | Column 2 |\n|---|---|\n| Cell | Cell |\n')], ['―', 'Horizontal rule', insertAt('\n\n---\n\n')], null,
+    ['Chart', 'Chart', insertAt('\n```chart\ntype: bar\ntitle: My chart\nJan: 10\nFeb: 14\nMar: 9\n```\n')],
+    ['Flow', 'Flowchart', insertAt('\n```flow\nStart -> Check\nCheck -> Done : yes\nCheck -> Fix : no\nFix -> Check\n```\n')],
+    ['∑', 'Math formula', wrap('$', '$', 'x^2')]];
 
+  /* How the preview shows what is stored in this note: images, files, #tags and [[links]]. */
+  const MD_OPTS = {
+    image: (id, alt) => { const img = h('img', { class: 'att', alt: alt || 'image', 'data-att': id }); loadAttachment(id).then((u) => { if (u) img.src = u; else img.replaceWith(h('span', { class: 'viz-err' }, 'Image not found')); }); return img; },
+    attachment: (id, label) => h('button', { type: 'button', class: 'att-file', onclick: () => saveAttachment(id, label) }, '📎 ' + label),
+    tag: (name) => h('button', { type: 'button', class: 'tag', onclick: () => setSide('tag', name) }, '#' + name),
+    wikilink: (title, label) => h('a', { href: '#', class: 'wikilink' + (titleKnown(title) ? '' : ' missing'), title: titleKnown(title) ? 'Open “' + title + '”' : 'Create “' + title + '”', onclick: (e) => { e.preventDefault(); followLink(title); } }, label),
+  };
   function renderDoc() {
     const doc = document.getElementById('doc'); if (!doc) return; clear(doc);
     const t = document.getElementById('toggle'); if (t) t.textContent = S.preview ? 'Edit' : 'Preview';
     if (!S.note) { doc.append(h('div', { class: 'empty' }, 'Select or create a note.')); setStatus(''); return; }
-    const live = S.set.live_preview;
-    const title = h('input', { class: 'title', value: S.note.title, 'aria-label': 'Title', placeholder: 'Untitled', readonly: S.preview ? '' : null });
+    const n = S.note, live = S.set.live_preview;
+    const sealed = n.locked && !n.open, ro = S.preview || n.trashed || sealed;
+    const title = h('input', { class: 'title', value: n.title, 'aria-label': 'Title', placeholder: 'Untitled', readonly: ro ? '' : null });
     title.addEventListener('input', () => { S.note.title = title.value; queueSave(); });
-    const page = h('div', { class: 'page' + (live && !S.preview ? ' wide' : '') }, title);
+    const nbar = h('div', { class: 'nbar' },
+      n.trashed ? null : h('button', { type: 'button', class: n.pinned ? 'on' : '', 'aria-pressed': String(!!n.pinned), 'aria-label': n.pinned ? 'Unpin note' : 'Pin note', title: n.pinned ? 'Unpin' : 'Pin to the top of its folder', onclick: () => setFlag(n.id, { pinned: !n.pinned }) }, ICON_PIN()),
+      n.trashed ? null : h('button', { type: 'button', class: n.favorite ? 'on' : '', 'aria-pressed': String(!!n.favorite), 'aria-label': n.favorite ? 'Remove from favourites' : 'Add to favourites', title: 'Favourite', onclick: () => setFlag(n.id, { favorite: !n.favorite }) }, n.favorite ? '★' : '☆'),
+      n.archived ? h('span', { class: 'count' }, 'Archived') : null,
+      n.locked ? h('span', { class: 'count' }, n.open ? 'Locked note · open for now' : 'Locked note') : null,
+      h('span', { class: 'grow' }),
+      n.locked && n.open ? h('button', { type: 'button', onclick: closeLockedNote }, 'Lock again') : null,
+      n.trashed ? null : h('button', { type: 'button', 'aria-label': 'Note actions', title: 'More', onclick: (e) => { e.stopPropagation(); itemMenu(e.clientX, e.clientY, n, 'note'); } }, '⋯'));
+    const page = h('div', { class: 'page' + (live && !ro ? ' wide' : '') }, nbar, title);
+    if (n.trashed) page.prepend(h('div', { class: 'banner' }, 'This note is in the trash. ', h('button', { type: 'button', onclick: () => restoreItem(n.id) }, 'Restore')));
+    if (sealed) { page.append(lockPanel(n)); doc.append(page); setStatus(''); return; }
     const md = h('div', { class: 'md', id: 'preview', 'aria-label': 'Preview' });
     const paint = () => {
       clear(md);
-      try { md.append(window.renderMarkdown(S.note.body)); }
+      try { md.append(window.renderMarkdown(S.note.body, MD_OPTS)); }
       catch (_) { md.append(h('p', { class: 'muted' }, 'This note could not be previewed.')); }   // never break the editor
     };
-    if (S.preview) { paint(); page.append(md); doc.append(page); return; }        // Preview button: only the formatted text
+    const links = h('div', { class: 'blinks', 'aria-label': 'Linked from' });
+    if (!n.trashed) A('backlinks', { id: n.id }).then((bl) => {
+      if (!bl.length || S.sel !== n.id) return;
+      links.append(h('div', { class: 'shead' }, 'Linked from'), ...bl.map((x) => h('a', { href: '#', onclick: (e) => { e.preventDefault(); openNote(x.id); } }, x.title || 'Untitled')));
+    }).catch(() => {});
+    if (ro) { paint(); page.append(md, links); doc.append(page); return; }        // Preview button / trash: only the formatted text
 
-    const ta = h('textarea', { class: 'ed', 'aria-label': 'Markdown', spellcheck: 'true', placeholder: 'Write in Markdown…' }); ta.value = S.note.body;
+    const ta = h('textarea', { class: 'ed', 'aria-label': 'Markdown', spellcheck: 'true', placeholder: 'Write in Markdown…' }); ta.value = n.body;
     let timer = null;
     ta.addEventListener('input', (e) => {
       S.note.body = ta.value; queueSave();
       if (!live) return;
       clearTimeout(timer);
       const ch = e.data || '';
-      if (e.inputType === 'insertLineBreak' || /[\s*_`~=+\])>#|-]/.test(ch)) paint();   // a space, newline or closing mark renders at once
+      if (e.inputType === 'insertLineBreak' || /[\s*_`~=+\])>#|$-]/.test(ch)) paint();   // a space, newline or closing mark renders at once
       else timer = setTimeout(paint, 250);
     });
     ta.addEventListener('keydown', (e) => {
@@ -646,8 +776,16 @@
       const tool = TOOLS.find((x) => x && x[3] === e.key.toLowerCase());
       if (tool) { e.preventDefault(); edit(ta, tool[2]); }
     });
-    if (S.set.toolbar) page.append(h('div', { class: 'tbar', role: 'toolbar', 'aria-label': 'Formatting' }, ...TOOLS.map((x) => (x ? h('button', { type: 'button', title: x[1], 'aria-label': x[1], onmousedown: (e) => e.preventDefault(), onclick: () => edit(ta, x[2]) }, x[0]) : h('span', { class: 'sep' })))));
+    ta.addEventListener('paste', (e) => {           // pasting a screenshot attaches it (metadata removed)
+      const files = [...(e.clipboardData?.files || [])];
+      if (files.length && !n.locked) { e.preventDefault(); attachFiles(files, ta); }
+    });
+    const fileIn = h('input', { type: 'file', multiple: true, hidden: true, 'aria-label': 'Choose files to attach' });
+    fileIn.addEventListener('change', () => { attachFiles([...fileIn.files], ta); fileIn.value = ''; });
+    if (S.set.toolbar) page.append(h('div', { class: 'tbar', role: 'toolbar', 'aria-label': 'Formatting' }, ...TOOLS.map((x) => (x ? h('button', { type: 'button', title: x[1], 'aria-label': x[1], onmousedown: (e) => e.preventDefault(), onclick: () => edit(ta, x[2]) }, x[0]) : h('span', { class: 'sep' }))),
+      n.locked ? null : h('span', { class: 'sep' }), n.locked ? null : h('button', { type: 'button', title: 'Attach an image or file (photo location data is removed)', 'aria-label': 'Attach file', onmousedown: (e) => e.preventDefault(), onclick: () => fileIn.click() }, '📎'), fileIn));
     if (live) { paint(); page.append(h('div', { class: 'split' }, ta, md)); } else page.append(ta);
+    page.append(links);
     S.activeTa = ta; doc.append(page); setTimeout(() => ta.focus(), 0);
   }
   function togglePreview() { S.preview = !S.preview; renderDoc(); }
@@ -655,8 +793,291 @@
   async function flush() {
     clearTimeout(S.timer); if (!S.dirty || !S.note) return; S.dirty = false;
     const { id, title, body } = S.note;
+    if (S.note.trashed || (S.note.locked && !S.note.open)) return;
     try { await A('update_note', { id, title, body }); setStatus('Saved · encrypted', true); await loadTree(); renderTree(); }
     catch (e) { S.dirty = true; if (e.code !== 'locked') setStatus('Could not save'); }
+  }
+
+  /* ---------- titles, [[links]] ---------- */
+  function allEntries() {
+    const out = []; const walk = (n) => { for (const x of n.notes || []) out.push(x); for (const f of n.folders || []) walk(f); };
+    if (S.tree) walk(S.tree); return out;
+  }
+  const tkey = (t) => String(t).trim().normalize('NFKC').toLowerCase();
+  function titleKnown(t) { const k = tkey(t); return allEntries().some((x) => tkey(x.title) === k); }
+  async function followLink(title) {
+    await flush();
+    try {
+      const r = await A('resolve_link', { title });
+      if (r.id) return openNote(r.id);
+      const ok = await dialog('Create “' + title + '”?', [], 'Create note', h('div', { class: 'hint' }, 'No note has this title yet.'));
+      if (!ok) return;
+      const c = await A('create_note', { title, parent: S.note ? S.note.parent : null }); await refresh(); await openNote(c.id);
+    } catch (e) { toast(e.message); }
+  }
+
+  /* ---------- attachments: encrypted in the vault, decrypted only into memory ---------- */
+  function b64url(bytes) {
+    let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function unb64url(s) {
+    const b = s.replace(/-/g, '+').replace(/_/g, '/'); const bin = atob(b + '='.repeat((4 - (b.length % 4)) % 4));
+    const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out;
+  }
+  async function loadAttachment(id) {
+    if (S.blobs.has(id)) return S.blobs.get(id);
+    try {
+      const r = await A('get_attachment', { id });
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(r.mime)) return null;     // only real images are shown inline
+      const u = URL.createObjectURL(new Blob([unb64url(r.data)], { type: r.mime }));
+      S.blobs.set(id, u); return u;
+    } catch (_) { return null; }
+  }
+  async function saveAttachment(id, name) {
+    try {
+      if (S.canPick) { await A('save_attachment', { id, name }); toast('Saved. The saved copy is not encrypted.'); return; }
+      const r = await A('get_attachment', { id });
+      saveDownload({ data: r.data, mime: r.mime === 'application/pdf' ? r.mime : 'application/octet-stream', name: r.name });
+      toast('Downloaded. The downloaded copy is not encrypted.');
+    } catch (e) { if (e.code !== 'cancelled') toast(e.message); }
+  }
+  const MAX_ATTACH = 4 * 1024 * 1024;
+  async function attachFiles(files, ta) {
+    if (!S.note) return;
+    for (const f of files.slice(0, 20)) {
+      if (f.size > MAX_ATTACH) { toast('“' + f.name + '” is larger than 4 MB.'); continue; }
+      try {
+        setStatus('Encrypting ' + f.name + '…');
+        const data = b64url(new Uint8Array(await f.arrayBuffer()));
+        const r = await A('add_attachment', { note: S.note.id, name: f.name || 'pasted image', data });
+        const label = (r.name || 'file').replace(/[[\]()]/g, '');
+        const md = (r.mime.startsWith('image/') ? '![' + label + ']' : '[' + label + ']') + '(attachment:' + r.id + ')';
+        const before = ta.value.slice(0, ta.selectionStart);
+        const sep = before === '' || before.endsWith('\n') ? '' : '\n';      // always on a line of its own
+        edit(ta, insertAt(sep + md + '\n'));       // edit() fires 'input': saved and previewed like typing
+        if (r.mime.startsWith('image/')) toast('Image attached. Location and camera details were removed.');
+      } catch (e) { toast(e.message || 'Could not attach the file.'); }
+    }
+  }
+
+  /* ---------- a second password on one note ---------- */
+  function lockPanel(n) {
+    const err = h('div', { class: 'err', role: 'alert' });
+    const pw = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Note password', 'aria-label': 'Note password' });
+    const form = h('form', { class: 'lockpanel', onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = '';
+      try { await A('open_note', { id: n.id, password: pw.value }); pw.value = ''; await openNote(n.id); }
+      catch (x) { pw.value = ''; err.textContent = x.code === 'throttled' ? 'Too many attempts. Wait ' + x.retry + 's.' : 'Wrong note password.'; }
+    } }, h('div', { class: 'lockico' }, ICON_LOCK()), h('p', {}, 'This note is locked with its own password. Its text stays encrypted, even while the vault is open.'),
+      pw, h('button', { type: 'submit', class: 'primary' }, 'Open note'), err);
+    setTimeout(() => pw.focus(), 0);
+    return form;
+  }
+  async function closeLockedNote() {
+    await flush(); if (!S.note) return;
+    try { await A('close_note', { id: S.note.id }); await openNote(S.note.id); } catch (e) { toast(e.message); }
+  }
+  async function lockNote(id) {
+    await flush();
+    const err = h('div', { class: 'err' });
+    const go = h('button', { type: 'submit', class: 'primary', disabled: true }, 'Lock note');
+    const f = newPasswordFields((ok) => { go.disabled = !ok; });
+    const form = h('form', { class: 'dlg', role: 'dialog', 'aria-label': 'Lock note' }, h('h2', {}, 'Lock this note with a password'),
+      h('div', { class: 'hint' }, 'The note’s text is encrypted again with this password, so it stays unreadable even while the vault is open. If you forget it, the text cannot be recovered: the vault password and recovery key do not open it. Its saved versions are deleted.'),
+      f.node, err, h('div', { class: 'btns' }, h('button', { type: 'button', onclick: () => ov.remove() }, 'Cancel'), go));
+    const ov = h('div', { class: 'ov' }, form);
+    ov.addEventListener('click', (e) => e.stopPropagation());
+    ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') ov.remove(); });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); err.textContent = ''; go.disabled = true;
+      try { await A('lock_note', { id, password: f.pw.value }); f.reset(); ov.remove(); await refresh(); if (S.sel === id) await openNote(id); toast('Note locked.'); }
+      catch (x) { err.textContent = x.message || 'Could not lock the note.'; go.disabled = !f.state.valid; }
+    });
+    document.body.append(ov); f.focus();
+  }
+  async function removeLock(id) {
+    const r = await dialog('Remove the note lock', [{ name: 'pw', label: 'Note password', type: 'password' }], 'Remove lock',
+      h('div', { class: 'hint' }, 'The note will be protected by the vault password only, like your other notes.'));
+    if (!r) return;
+    try { await A('remove_note_lock', { id, password: r.pw }); await refresh(); if (S.sel === id) await openNote(id); toast('Lock removed.'); }
+    catch (e) { toast(e.code === 'throttled' ? 'Too many attempts. Wait ' + e.retry + 's.' : 'Wrong note password.'); }
+  }
+
+  /* ---------- note history ---------- */
+  async function showHistory(id) {
+    await flush();
+    let revs; try { revs = await A('revisions', { id }); } catch (e) { toast(e.message); return; }
+    const view = h('div', { class: 'md hview', 'aria-label': 'Version preview' }, h('p', { class: 'hint' }, revs.length ? 'Choose a version.' : 'No earlier versions yet. A version is kept at most every 10 minutes while you edit.'));
+    const restore = h('button', { type: 'button', class: 'primary', disabled: true }, 'Restore this version');
+    let chosen = null;
+    const list = h('div', { class: 'hlist', role: 'listbox', 'aria-label': 'Versions' }, ...revs.map((r) => {
+      const b = h('button', { type: 'button', role: 'option', onclick: async () => {
+        list.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); b.classList.add('sel');
+        const v = await A('get_revision', { id: r.id }); chosen = r.id; restore.disabled = false;
+        clear(view); view.append(h('h3', {}, v.title || 'Untitled'), window.renderMarkdown(v.body));
+      } }, new Date(r.created).toLocaleString(), h('small', {}, ' · ' + r.chars + ' characters'));
+      return b;
+    }));
+    const ov = h('div', { class: 'ov' }, h('div', { class: 'dlg wide', role: 'dialog', 'aria-label': 'History' },
+      h('div', { class: 'dhead' }, h('h2', {}, 'History'), h('button', { 'aria-label': 'Close history', onclick: () => ov.remove() }, 'Close')),
+      h('div', { class: 'hgrid' }, list, view), h('div', { class: 'btns' }, restore)));
+    restore.addEventListener('click', async () => {
+      try { const r = await A('restore_revision', { id: chosen }); ov.remove(); await refresh(); await openNote(r.id); toast('Version restored. The text it replaced is kept in the history.'); }
+      catch (e) { toast(e.message); }
+    });
+    ov.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === ov) ov.remove(); });
+    ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') ov.remove(); });
+    document.body.append(ov);
+  }
+
+  /* ---------- templates and the daily note ---------- */
+  const topFolder = (name) => (S.tree?.folders || []).find((f) => f.name.trim().toLowerCase() === name.toLowerCase());
+  const templates = () => (topFolder('Templates')?.notes || []);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+  function fillTemplate(body, title) {
+    const d = new Date(), time = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    return String(body).replace(/\{\{\s*(date|time|title)\s*\}\}/g, (_, k) => (k === 'date' ? today() : k === 'time' ? time : title));
+  }
+  async function openToday() {
+    await flush();
+    try {
+      const day = today();
+      let folder = topFolder('Daily notes');
+      if (!folder) { await A('create_folder', { name: 'Daily notes' }); await loadTree(); folder = topFolder('Daily notes'); }
+      const found = (folder.notes || []).find((n) => n.title === day);
+      if (found) { S.open.add(folder.id); await renderTree(); return openNote(found.id); }
+      const tpl = templates().find((t) => t.title.trim().toLowerCase() === 'daily');
+      const body = tpl ? fillTemplate((await A('get_note', { id: tpl.id })).body, day) : '# ' + day + '\n\n';
+      const r = await A('create_note', { title: day, parent: folder.id, body });
+      S.open.add(folder.id); await refresh(); await openNote(r.id);
+    } catch (e) { toast(e.message); }
+  }
+
+  /* ---------- quick switcher (Ctrl/Cmd+O) ---------- */
+  function fuzzy(q, t) {           // every typed character, in order; earlier and tighter matches score higher
+    q = q.toLowerCase(); t = t.toLowerCase(); let i = 0, score = 0, last = -1;
+    for (let k = 0; k < t.length && i < q.length; k++) if (t[k] === q[i]) { score += last === k - 1 ? 3 : 1; if (k === 0) score += 2; last = k; i++; }
+    return i === q.length ? score - t.length / 100 : -1;
+  }
+  async function openSwitcher() {
+    if (S.view !== 'main' || document.querySelector('.switcher')) return;
+    await flush();
+    let items = allEntries();
+    try { items = items.concat(await A('archive')); } catch (_) { /* fine */ }
+    const input = h('input', { type: 'text', placeholder: 'Go to note…', 'aria-label': 'Go to note', autocomplete: 'off' });
+    const list = h('div', { class: 'swlist', role: 'listbox', 'aria-label': 'Matching notes' });
+    let hits = [], cur = 0;
+    const paintList = () => {
+      const q = input.value.trim();
+      hits = (q ? items.map((n) => [fuzzy(q, n.title || 'Untitled'), n]).filter((x) => x[0] >= 0).sort((a, b) => b[0] - a[0]).map((x) => x[1]) : items.slice().sort((a, b) => b.modified - a.modified)).slice(0, 12);
+      if (q && !hits.some((n) => tkey(n.title) === tkey(q))) hits.push({ create: q });
+      cur = Math.min(cur, hits.length - 1); clear(list);
+      hits.forEach((n, k) => list.append(h('div', { class: 'swrow' + (k === cur ? ' sel' : ''), role: 'option', 'aria-selected': String(k === cur), onclick: () => pick(k) },
+        n.create ? 'Create note “' + n.create + '”' : (n.title || 'Untitled'), n.archived ? h('span', { class: 'count' }, 'archived') : null)));
+    };
+    const close = () => ov.remove();
+    const pick = async (k) => {
+      const n = hits[k]; if (!n) return; close();
+      if (n.create) { const r = await A('create_note', { title: n.create }); await refresh(); await openNote(r.id); } else await openNote(n.id);
+    };
+    input.addEventListener('input', () => { cur = 0; paintList(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); cur = Math.min(cur + 1, hits.length - 1); paintList(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); cur = Math.max(cur - 1, 0); paintList(); }
+      else if (e.key === 'Enter') { e.preventDefault(); pick(cur); }
+      else if (e.key === 'Escape') close();
+    });
+    const ov = h('div', { class: 'ov swov' }, h('div', { class: 'dlg switcher', role: 'dialog', 'aria-label': 'Go to note' }, input, list));
+    ov.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === ov) close(); });
+    document.body.append(ov); paintList(); input.focus();
+  }
+
+  /* ---------- graph of linked notes (built in memory, drawn with DOM calls) ---------- */
+  async function openGraph() {
+    await flush();
+    let g; try { g = await A('graph'); } catch (e) { toast(e.message); return; }
+    const SVGN = 'http://www.w3.org/2000/svg', W = 900, H = 600;
+    const showAll = h('input', { type: 'checkbox', id: 'g-all' });
+    const svg = document.createElementNS(SVGN, 'svg'); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('class', 'graph'); svg.setAttribute('role', 'group');   // not "img": its notes must stay reachable as links
+    svg.setAttribute('aria-label', 'Graph of ' + g.nodes.length + ' notes and ' + g.edges.length + ' links');
+    const se = (tag, attrs, text) => { const e = document.createElementNS(SVGN, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); if (text != null) e.textContent = text; return e; };
+    const draw = () => {
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      let nodes = g.nodes.filter((n) => showAll.checked || n.links > 0);
+      if (nodes.length > 400) nodes = nodes.slice().sort((a, b) => b.links - a.links).slice(0, 400);
+      const ids = new Map(nodes.map((n, k) => [n.id, k]));
+      const edges = g.edges.filter(([a, b]) => ids.has(a) && ids.has(b)).map(([a, b]) => [ids.get(a), ids.get(b)]);
+      if (!nodes.length) { svg.append(se('text', { x: W / 2, y: H / 2, class: 'viz-l viz-c' }, 'No links yet. Link notes with [[Note title]].')); return; }
+      // force layout: spring along links, repulsion between all notes, a pull to the centre
+      const P = nodes.map((_, k) => ({ x: W / 2 + 200 * Math.cos(k * 2.4) * Math.sqrt((k + 1) / nodes.length), y: H / 2 + 200 * Math.sin(k * 2.4) * Math.sqrt((k + 1) / nodes.length), vx: 0, vy: 0 }));
+      const iters = nodes.length > 200 ? 120 : 260;
+      for (let it = 0; it < iters; it++) {
+        const t = 1 - it / iters;
+        for (let a = 0; a < P.length; a++) for (let b = a + 1; b < P.length; b++) {
+          let dx = P[a].x - P[b].x, dy = P[a].y - P[b].y; const d2 = dx * dx + dy * dy + 0.01, f = 1800 / d2;
+          dx *= f; dy *= f; P[a].vx += dx; P[a].vy += dy; P[b].vx -= dx; P[b].vy -= dy;
+        }
+        for (const [a, b] of edges) { const dx = P[b].x - P[a].x, dy = P[b].y - P[a].y, d = Math.sqrt(dx * dx + dy * dy) + 0.01, f = (d - 90) * 0.02; P[a].vx += dx / d * f * d / 10; P[a].vy += dy / d * f * d / 10; P[b].vx -= dx / d * f * d / 10; P[b].vy -= dy / d * f * d / 10; }
+        for (const p of P) { p.vx += (W / 2 - p.x) * 0.004; p.vy += (H / 2 - p.y) * 0.004; const m = Math.min(12 * t + 0.5, Math.hypot(p.vx, p.vy)); const v = Math.hypot(p.vx, p.vy) || 1; p.x += p.vx / v * m; p.y += p.vy / v * m; p.vx *= 0.5; p.vy *= 0.5;
+          p.x = Math.max(20, Math.min(W - 20, p.x)); p.y = Math.max(20, Math.min(H - 20, p.y)); }
+      }
+      for (const [a, b] of edges) svg.append(se('line', { x1: P[a].x.toFixed(1), y1: P[a].y.toFixed(1), x2: P[b].x.toFixed(1), y2: P[b].y.toFixed(1), class: 'gedge' }));
+      nodes.forEach((n, k) => {
+        const gnode = se('g', { class: 'gnode' + (n.id === S.sel ? ' cur' : ''), tabindex: 0, role: 'link', 'aria-label': n.title || 'Untitled' });
+        gnode.append(se('circle', { cx: P[k].x.toFixed(1), cy: P[k].y.toFixed(1), r: Math.min(14, 4 + Math.sqrt(n.links) * 2.2) }));
+        gnode.append(se('text', { x: P[k].x.toFixed(1), y: (P[k].y - 10 - Math.min(10, Math.sqrt(n.links) * 2.2)).toFixed(1), class: 'viz-l viz-c' }, (n.title || 'Untitled').slice(0, 28)));
+        const go = () => { ov.remove(); openNote(n.id); };
+        gnode.addEventListener('click', go); gnode.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+        svg.append(gnode);
+      });
+    };
+    showAll.addEventListener('change', draw);
+    const ov = h('div', { class: 'ov' }, h('div', { class: 'dlg wide gdlg', role: 'dialog', 'aria-label': 'Graph' },
+      h('div', { class: 'dhead' }, h('h2', {}, 'Graph'), h('label', { class: 'chk', for: 'g-all' }, showAll, ' Show notes without links'), h('button', { 'aria-label': 'Close graph', onclick: () => ov.remove() }, 'Close')),
+      svg, h('div', { class: 'hint' }, g.nodes.length + ' notes · ' + g.edges.length + ' links. Click a note to open it. Locked and archived notes are not shown.')));
+    ov.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === ov) ov.remove(); });
+    ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') ov.remove(); });
+    document.body.append(ov); draw();
+  }
+
+  /* ---------- import from other apps: the page reads the chosen files, the vault encrypts them ---------- */
+  async function importNotes() {
+    await flush();
+    const exts = '.md,.markdown,.mdown,.txt,.text,.json,.zip,.enex,.html,.htm,.bear2bk';
+    const pickFiles = h('input', { type: 'file', multiple: true, accept: exts, hidden: true, 'aria-label': 'Choose files to import' });
+    const pickDir = h('input', { type: 'file', multiple: true, webkitdirectory: true, hidden: true, 'aria-label': 'Choose a folder to import' });
+    const status = h('div', { class: 'hint', role: 'status' }, 'Nothing chosen yet.');
+    const details = h('ul', { class: 'hint' });
+    let busy = false;
+    const run = async (files) => {
+      if (busy || !files.length) return; busy = true; clear(details);
+      // named after what was imported, so imports from several apps stay apart
+      const top = (files[0].webkitRelativePath || '').split('/')[0];
+      const label = top || (files.length === 1 ? files[0].name : files.length + ' files');
+      const name = (label.slice(0, 120) + ' (imported ' + today() + ')');
+      try {
+        const r = await window.CANImport.run(files, A, { folder: name, status: (t) => { status.textContent = t; } });
+        await refresh(); if (r.folder) { S.open.add(r.folder); await renderTree(); }
+        status.textContent = r.notes ? 'Imported ' + r.notes + ' note(s)' + (r.attachments ? ' and ' + r.attachments + ' attachment(s)' : '') + ' into “' + name + '”.' : 'No notes found in what you chose.';
+        if (r.skipped) status.textContent += ' Skipped ' + r.skipped + ' file(s) or entries that were empty, too large or not notes.';
+        if (r.missing) status.textContent += ' ' + r.missing + ' linked file(s) were not in the export.';
+        for (const p of r.problems) details.append(h('li', {}, p));
+      } catch (e) { status.textContent = 'Import stopped: ' + (e.message || 'error') + '.'; }
+      finally { busy = false; pickFiles.value = ''; pickDir.value = ''; }
+    };
+    pickFiles.addEventListener('change', () => run([...pickFiles.files]));
+    pickDir.addEventListener('change', () => run([...pickDir.files]));
+    const ov = h('div', { class: 'ov' }, h('div', { class: 'dlg wide', role: 'dialog', 'aria-label': 'Import notes' },
+      h('div', { class: 'dhead' }, h('h2', {}, 'Import notes'), h('button', { 'aria-label': 'Close import', onclick: () => ov.remove() }, 'Close')),
+      h('div', { class: 'hint' }, 'Choose an export from another notes app: a .zip, an Evernote .enex, or a folder. Notes go into a new folder, with their folders, tags, images and attachments. Nothing leaves this device; everything is encrypted as it is imported.'),
+      h('div', { class: 'hint' }, 'Works with Evernote, Notion, Obsidian, Apple Notes (via an exporter), Google Keep, OneNote (via an exporter), Joplin, Bear, Standard Notes, Simplenote, Day One, Drafts, Zoho Notebook, Logseq, Notesnook, UpNote, iA Writer and any folder of Markdown, text or HTML files. Step-by-step instructions for each app are in the user guide.'),
+      h('div', { class: 'btnrow' }, h('button', { type: 'button', onclick: () => pickFiles.click() }, 'Choose files…'), h('button', { type: 'button', onclick: () => pickDir.click() }, 'Choose a folder…')),
+      pickFiles, pickDir, status, details));
+    ov.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === ov) ov.remove(); });
+    ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') ov.remove(); });
+    document.body.append(ov);
   }
 
   /* ---------- sync ---------- */
@@ -689,6 +1110,7 @@
     if (e.key === 'l' || e.key === 'L') { e.preventDefault(); lockNow(); }
     if ((e.key === 'b' || e.key === 'B') && !e.target.closest?.('textarea,input')) { e.preventDefault(); toggleSide(); }
     if (e.key === 'e' || e.key === 'E') { e.preventDefault(); togglePreview(); }
+    if ((e.key === 'o' || e.key === 'O') && !e.altKey) { e.preventDefault(); openSwitcher(); }
   });
   window.addEventListener('blur', () => { if (S.view === 'main') flush(); });
 

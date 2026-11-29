@@ -9,7 +9,7 @@
 //! compromised page can never make the backend read or write arbitrary files.
 #![forbid(unsafe_code)]
 
-use ctrlaltnotes_core::crypto::{b64d, KdfParams};
+use ctrlaltnotes_core::crypto::{b64d, b64d_max, b64e, KdfParams};
 use ctrlaltnotes_core::fsutil::{mkdir_private, read_capped, write_atomic};
 use ctrlaltnotes_core::json::{canonical, vs, JMap};
 use ctrlaltnotes_core::policy;
@@ -289,6 +289,9 @@ struct Inner {
     last: Instant,
     fails: u32,
     locked_until: Option<Instant>,
+    /// Separate throttle for note passwords (a locked note inside an unlocked vault).
+    note_fails: u32,
+    note_locked_until: Option<Instant>,
     sync: Option<SyncTarget>,
 }
 
@@ -325,6 +328,8 @@ impl Service {
                 last: Instant::now(),
                 fails: 0,
                 locked_until: None,
+                note_fails: 0,
+                note_locked_until: None,
                 sync,
             }),
         });
@@ -412,11 +417,42 @@ impl Service {
         }
     }
 
-    fn set_vault(g: &mut Inner, v: Vault) {
+    fn set_vault(g: &mut Inner, mut v: Vault) {
         if let Some(old) = g.vault.as_mut() {
             old.lock();
         }
+        // the trash empties itself after 30 days; a failure here must not block unlocking
+        let _ = v.purge_trash(ctrlaltnotes_core::vault::now_ms());
         g.vault = Some(v);
+    }
+
+    /// Note passwords get their own back-off (3 free tries, then 1 s, 2 s, 4 s … up to 5 min).
+    fn note_password_guess<T>(
+        g: &mut Inner,
+        f: impl FnOnce(&mut Vault) -> Result<T, VaultError>,
+    ) -> Result<T, ApiError> {
+        if let Some(until) = g.note_locked_until {
+            let now = Instant::now();
+            if now < until {
+                return Err(ApiError::Throttled((until - now).as_secs() + 1));
+            }
+        }
+        let r = f(Self::vault_mut(g)?);
+        match &r {
+            Ok(_) => {
+                g.note_fails = 0;
+                g.note_locked_until = None;
+            }
+            Err(e) if e.is_auth() => {
+                g.note_fails += 1;
+                if g.note_fails >= 3 {
+                    let secs = (1u64 << (g.note_fails - 3).min(20)).min(300);
+                    g.note_locked_until = Some(Instant::now() + Duration::from_secs(secs));
+                }
+            }
+            Err(_) => {}
+        }
+        Ok(r?)
     }
 
     /// Make `dir` the vault in use: lock whatever is open, load that vault's own settings and
@@ -623,6 +659,12 @@ impl Service {
                     ("parent", opt_value(&n.parent)),
                     ("created", num(n.created)),
                     ("modified", num(n.modified)),
+                    ("pinned", Value::Bool(n.pinned)),
+                    ("favorite", Value::Bool(n.favorite)),
+                    ("archived", Value::Bool(n.archived)),
+                    ("trashed", Value::Bool(n.trashed)),
+                    ("locked", Value::Bool(n.locked)),
+                    ("open", Value::Bool(n.open)),
                 ]))
             }
             "create_note" => {
@@ -662,6 +704,247 @@ impl Service {
                 let q: String = req_str(a, "query")?.chars().take(200).collect();
                 let hits = Self::vault_mut(g)?.search(&q)?;
                 Ok(Value::Array(hits.iter().map(entry_value).collect()))
+            }
+
+            // ---- pin / favourite / archive
+            "set_note_flags" => {
+                let flag = |k: &str| match a.get(k) {
+                    None | Some(Value::Null) => Ok(None),
+                    Some(Value::Bool(b)) => Ok(Some(*b)),
+                    _ => Err(bad()),
+                };
+                let (p, f, ar) = (flag("pinned")?, flag("favorite")?, flag("archived")?);
+                Self::vault_mut(g)?.set_note_flags(req_id(a, "id")?, p, f, ar)?;
+                Ok(ok())
+            }
+            "archive" => {
+                let v = Self::vault_mut(g)?.list_archive()?;
+                Ok(Value::Array(v.iter().map(entry_value).collect()))
+            }
+
+            // ---- trash
+            "trash_item" => {
+                Self::vault_mut(g)?.trash(req_id(a, "id")?)?;
+                Ok(ok())
+            }
+            "restore_item" => {
+                Self::vault_mut(g)?.restore(req_id(a, "id")?)?;
+                Ok(ok())
+            }
+            "trash" => {
+                let v = Self::vault_mut(g)?.list_trash()?;
+                Ok(Value::Array(
+                    v.iter()
+                        .map(|e| {
+                            obj(vec![
+                                ("id", vs(&e.id)),
+                                ("type", vs(&e.kind)),
+                                ("title", vs(&e.title)),
+                                ("trashed", num(e.trashed)),
+                            ])
+                        })
+                        .collect(),
+                ))
+            }
+            "delete_forever" => {
+                Self::vault_mut(g)?.delete_forever(req_id(a, "id")?)?;
+                Ok(ok())
+            }
+            "empty_trash" => {
+                let n = Self::vault_mut(g)?.empty_trash()?;
+                Ok(obj(vec![("count", num(n as i64))]))
+            }
+
+            // ---- note history
+            "revisions" => {
+                let v = Self::vault_mut(g)?.list_revisions(req_id(a, "id")?)?;
+                Ok(Value::Array(
+                    v.iter()
+                        .map(|r| {
+                            obj(vec![
+                                ("id", vs(&r.id)),
+                                ("created", num(r.created)),
+                                ("title", vs(&r.title)),
+                                ("chars", num(r.chars as i64)),
+                            ])
+                        })
+                        .collect(),
+                ))
+            }
+            "get_revision" => {
+                let (title, body) = Self::vault_mut(g)?.get_revision(req_id(a, "id")?)?;
+                Ok(obj(vec![("title", vs(&title)), ("body", vs(&body))]))
+            }
+            "restore_revision" => {
+                let note = Self::vault_mut(g)?.restore_revision(req_id(a, "id")?)?;
+                Ok(obj(vec![("id", vs(&note))]))
+            }
+
+            // ---- attachments
+            "add_attachment" => {
+                let data = b64d_max(req_str(a, "data")?, 6 * 1024 * 1024)
+                    .map_err(|_| ApiError::Bad("attachments can be at most 4 MB".to_string()))?;
+                let name: String = req_str(a, "name")?.chars().take(200).collect();
+                let e = Self::vault_mut(g)?.add_attachment(req_id(a, "note")?, &name, &data)?;
+                Ok(attachment_value(&e))
+            }
+            "attachments" => {
+                let v = Self::vault_mut(g)?.list_attachments(req_id(a, "note")?)?;
+                Ok(Value::Array(v.iter().map(attachment_value).collect()))
+            }
+            "get_attachment" => {
+                let (name, mime, data) = Self::vault_mut(g)?.get_attachment(req_id(a, "id")?)?;
+                Ok(obj(vec![
+                    ("name", vs(&name)),
+                    ("mime", vs(&mime)),
+                    ("data", vs(&b64e(&data))),
+                ]))
+            }
+            // Desktop: the host shows a native "Save as" dialog and passes the chosen path.
+            "save_attachment" => {
+                let path =
+                    host_path.ok_or_else(|| ApiError::Bad("not available here".to_string()))?;
+                if same_place(path, &g.vault_dir) || path.starts_with(&g.vault_dir) {
+                    return Err(ApiError::Bad(
+                        "choose a place outside the vault folder".to_string(),
+                    ));
+                }
+                let (_, _, data) = Self::vault_mut(g)?.get_attachment(req_id(a, "id")?)?;
+                write_atomic(path, &data)?;
+                Ok(ok())
+            }
+            "remove_attachment" => {
+                Self::vault_mut(g)?.remove_attachment(req_id(a, "id")?)?;
+                Ok(ok())
+            }
+
+            // ---- a second password on one note
+            "lock_note" => {
+                let pw = req_str(a, "password")?;
+                Self::vault_mut(g)?.lock_note(req_id(a, "id")?, pw)?;
+                Ok(ok())
+            }
+            "open_note" => {
+                let (id, pw) = (req_id(a, "id")?, req_str(a, "password")?);
+                Self::note_password_guess(g, |v| v.open_locked_note(id, pw))?;
+                Ok(ok())
+            }
+            "close_note" => {
+                Self::vault_mut(g)?.close_locked_note(req_id(a, "id")?);
+                Ok(ok())
+            }
+            "remove_note_lock" => {
+                let (id, pw) = (req_id(a, "id")?, req_str(a, "password")?);
+                Self::note_password_guess(g, |v| v.unlock_note_permanently(id, pw))?;
+                Ok(ok())
+            }
+
+            // ---- tags, links, graph (computed in memory)
+            "tags" => {
+                let v = Self::vault_mut(g)?.tags()?;
+                Ok(Value::Array(
+                    v.iter()
+                        .map(|(t, n)| obj(vec![("tag", vs(t)), ("count", num(*n as i64))]))
+                        .collect(),
+                ))
+            }
+            "tag_notes" => {
+                let tag: String = req_str(a, "tag")?.chars().take(80).collect();
+                let v = Self::vault_mut(g)?.notes_with_tag(&tag)?;
+                Ok(Value::Array(v.iter().map(entry_value).collect()))
+            }
+            "backlinks" => {
+                let v = Self::vault_mut(g)?.backlinks(req_id(a, "id")?)?;
+                Ok(Value::Array(v.iter().map(entry_value).collect()))
+            }
+            "resolve_link" => {
+                let title: String = req_str(a, "title")?.chars().take(200).collect();
+                let id = Self::vault_mut(g)?.resolve_link(&title)?;
+                Ok(obj(vec![("id", opt_value(&id))]))
+            }
+            "graph" => {
+                let gr = Self::vault_mut(g)?.graph()?;
+                Ok(obj(vec![
+                    (
+                        "nodes",
+                        Value::Array(
+                            gr.nodes
+                                .iter()
+                                .map(|(id, t, n)| {
+                                    obj(vec![
+                                        ("id", vs(id)),
+                                        ("title", vs(t)),
+                                        ("links", num(*n as i64)),
+                                    ])
+                                })
+                                .collect(),
+                        ),
+                    ),
+                    (
+                        "edges",
+                        Value::Array(
+                            gr.edges
+                                .iter()
+                                .map(|(x, y)| Value::Array(vec![vs(x), vs(y)]))
+                                .collect(),
+                        ),
+                    ),
+                ]))
+            }
+
+            // ---- import: the page reads the files the user picked and sends their text
+            "import_files" => {
+                let list = match a.get("files") {
+                    Some(Value::Array(l)) if l.len() <= 5000 => l,
+                    _ => return Err(bad()),
+                };
+                let mut files = Vec::with_capacity(list.len());
+                for f in list {
+                    let m = f.as_object().ok_or_else(bad)?;
+                    let path: String = req_str(m, "path")?.chars().take(1000).collect();
+                    files.push((path, req_str(m, "text")?.to_string()));
+                }
+                let name = opt_str(a, "folder")?.unwrap_or("Imported");
+                let into = opt_id(a, "into")?;
+                let r = Self::vault_mut(g)?.import_files(name, into, &files)?;
+                let refs = r
+                    .refs
+                    .iter()
+                    .map(|(id, l)| {
+                        let pairs = l
+                            .iter()
+                            .map(|(a, b)| Value::Array(vec![vs(a), vs(b)]))
+                            .collect();
+                        obj(vec![("note", vs(id)), ("refs", Value::Array(pairs))])
+                    })
+                    .collect();
+                Ok(obj(vec![
+                    ("notes", num(r.notes as i64)),
+                    ("folders", num(r.folders as i64)),
+                    ("skipped", num(r.skipped as i64)),
+                    ("folder", opt_value(&r.folder_id)),
+                    ("refs", Value::Array(refs)),
+                ]))
+            }
+            // a file an imported note links to (images, PDFs …): becomes its attachment
+            "import_attachment" => {
+                let data = b64d_max(req_str(a, "data")?, 6 * 1024 * 1024)
+                    .map_err(|_| ApiError::Bad("attachments can be at most 4 MB".to_string()))?;
+                let name: String = req_str(a, "name")?.chars().take(200).collect();
+                let links: Vec<String> = match a.get("links") {
+                    Some(Value::Array(l)) if l.len() <= 500 => l
+                        .iter()
+                        .map(|x| x.as_str().map(String::from).ok_or_else(bad))
+                        .collect::<Result<_, _>>()?,
+                    _ => return Err(bad()),
+                };
+                let e = Self::vault_mut(g)?.attach_imported(
+                    req_id(a, "note")?,
+                    &links,
+                    &name,
+                    &data,
+                )?;
+                Ok(attachment_value(&e))
             }
 
             "sync_now" => {
@@ -723,7 +1006,8 @@ impl Service {
                 let entries = Self::vault_mut(g)?.export_entries(sel.as_ref())?;
                 let files: Vec<&(String, Vec<u8>)> =
                     entries.iter().filter(|(n, _)| !n.ends_with('/')).collect();
-                let count = files.len();
+                // notes only (attachments travel along in the zip)
+                let count = files.iter().filter(|(n, _)| n.ends_with(".md")).count();
                 let (name, mime, bytes) = if entries.len() == 1 && files.len() == 1 {
                     (files[0].0.clone(), "text/markdown", files[0].1.clone())
                 } else {
@@ -979,6 +1263,23 @@ fn opt_str<'a>(a: &'a JMap, k: &str) -> Result<Option<&'a str>, ApiError> {
     }
 }
 
+/// Required id: must look like a 32-hex object id.
+fn req_id<'a>(a: &'a JMap, k: &str) -> Result<&'a str, ApiError> {
+    match req_str(a, k)? {
+        s if ctrlaltnotes_core::crypto::is_hex32(s) => Ok(s),
+        _ => Err(bad()),
+    }
+}
+
+fn attachment_value(e: &ctrlaltnotes_core::vault::AttachmentEntry) -> Value {
+    obj(vec![
+        ("id", vs(&e.id)),
+        ("name", vs(&e.name)),
+        ("mime", vs(&e.mime)),
+        ("bytes", num(e.bytes as i64)),
+    ])
+}
+
 /// Optional id: must look like a 32-hex object id.
 fn opt_id<'a>(a: &'a JMap, k: &str) -> Result<Option<&'a str>, ApiError> {
     match opt_str(a, k)? {
@@ -992,6 +1293,10 @@ fn entry_value(n: &NoteEntry) -> Value {
         ("id", vs(&n.id)),
         ("title", vs(&n.title)),
         ("modified", num(n.modified)),
+        ("pinned", Value::Bool(n.pinned)),
+        ("favorite", Value::Bool(n.favorite)),
+        ("locked", Value::Bool(n.locked)),
+        ("archived", Value::Bool(n.archived)),
     ])
 }
 
@@ -1019,6 +1324,10 @@ fn tree_value(t: &Tree) -> Value {
         (
             "notes",
             Value::Array(t.notes.iter().map(entry_value).collect()),
+        ),
+        (
+            "favorites",
+            Value::Array(t.favorites.iter().map(entry_value).collect()),
         ),
     ])
 }
