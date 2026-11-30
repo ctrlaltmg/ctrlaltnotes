@@ -171,7 +171,8 @@
     function block(n, depth) {
       if (--budget < 0 || depth > 64) return '';
       const t = n.tagName;
-      if (/^H[1-6]$/.test(t)) return '#'.repeat(+t[1]) + ' ' + inl(n, depth).replace(/\s+/g, ' ').trim();
+      // the heading's children, not the heading itself: inl() of a block element calls block() again
+      if (/^H[1-6]$/.test(t)) return '#'.repeat(+t[1]) + ' ' + [...n.childNodes].map((c) => inl(c, depth + 1)).join('').replace(/\s+/g, ' ').trim();
       if (t === 'UL' || t === 'OL') return list(n, t === 'OL', depth, '');
       if (t === 'PRE') return '```\n' + n.textContent.replace(/```/g, "'''").replace(/\n$/, '') + '\n```';
       if (t === 'BLOCKQUOTE') return line(children(n, depth)).split('\n').map((l) => '> ' + l).join('\n');

@@ -26,7 +26,14 @@
     return e;
   }
   const clear = (n) => { while (n.firstChild) n.removeChild(n.firstChild); };
-  function toast(msg) { const t = h('div', { class: 'toast', role: 'status' }, msg); document.body.append(t); setTimeout(() => t.remove(), 3200); }
+  // Messages stack in one place, newest at the bottom, so two at once never overlap.
+  function toastBox() {
+    let box = document.getElementById('toasts');
+    if (!box) { box = h('div', { id: 'toasts', class: 'toasts' }); document.body.append(box); }
+    return box;
+  }
+  function showToast(t, ms) { const box = toastBox(); box.append(t); while (box.children.length > 3) box.firstChild.remove(); setTimeout(() => t.remove(), ms); }
+  function toast(msg) { showToast(h('div', { class: 'toast', role: 'status' }, msg), 3200); }
 
   /* ---------- theme (dark | light | system); dark is the default ---------- */
   const THEMES = [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match system']];
@@ -479,7 +486,7 @@
   }
   function toastUndo(msg, undo) {
     const b = h('button', { type: 'button', onclick: async () => { t.remove(); try { await undo(); } catch (e) { toast(e.message); } } }, 'Undo');
-    const t = h('div', { class: 'toast', role: 'status' }, msg + ' ', b); document.body.append(t); setTimeout(() => t.remove(), 6000);
+    const t = h('div', { class: 'toast', role: 'status' }, msg + ' ', b); showToast(t, 6000);
   }
   async function restoreItem(id) { try { await A('restore_item', { id }); await refresh(); if (S.sel === id) await openNote(id); toast('Restored.'); } catch (e) { toast(e.message); } }
   async function deleteForever(t) {

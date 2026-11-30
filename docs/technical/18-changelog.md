@@ -5,7 +5,7 @@ order: 18
 ---
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.2 (2026-11-29)
 
 * **Note features** (see [Note features](20-note-features.md)), all inside the encrypted vault:
   * pin notes, **favourites**, **archive**, and a **trash** that empties itself after 30 days;
@@ -21,6 +21,8 @@ order: 18
 * Saved versions and attachments are new object types: update every device (0.1.0-alpha.1 skips them).
 * **Fuzzing** of the parsers that read untrusted files (`crates/core/fuzz`, 6 targets, CI workflow `fuzz`).
 * Fix (found by fuzzing): some floating-point numbers in JSON came back one digit different after encrypting and decrypting an object. JSON is now parsed exactly (`serde_json` `float_roundtrip`). The app itself stores no floats, so no vault was affected.
+* Fix: importing HTML or Evernote notes turned every heading into a row of `##` and lost its text. Found while recording the screenshots; the import test now checks headings.
+* Fix: two messages shown at once (for example "Version restored" and "Note locked") were drawn on top of each other. They now stack.
 * Fix: the Code block button mangled selected text that contained `$'`, `$&` or `` $` `` (for example shell snippets).
 
 ## 0.1.0-alpha.1
