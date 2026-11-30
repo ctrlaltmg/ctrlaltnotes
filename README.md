@@ -99,6 +99,9 @@ Shortcuts: `Ctrl`/`Cmd` + `B` sidebar, `E` preview, `L` lock. The full **[user g
 | Build from source | [`docs/technical/11-building.md`](docs/technical/11-building.md) |
 | Contributing and development setup | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | Changelog | [`docs/technical/18-changelog.md`](docs/technical/18-changelog.md) |
+| Who maintains it, roles, access | [`GOVERNANCE.md`](GOVERNANCE.md) |
+
+**Codebases.** All of the software (core, apps, web version, UI, tests, technical docs) is in this one repository. The website [ctrlaltnotes.com](https://ctrlaltnotes.com) is static HTML built from a separate repository; it is not part of the released software and ships nothing you install.
 
 ## Security
 

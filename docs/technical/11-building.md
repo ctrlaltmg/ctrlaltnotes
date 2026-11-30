@@ -117,6 +117,20 @@ The app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` at start (unless you set it your
 python3 brand/make_brand.py          # app icons and logos (needs rsvg-convert, Pillow, fontTools)
 ```
 
+## How dependencies are chosen and tracked
+
+* **Chosen**: only when the standard library or existing code can't reasonably do the job. A new
+  dependency must be widely used, maintained, under a license on the `deny.toml` allow list, and
+  its pull request must say why it is needed. Cryptography comes only from the audited RustCrypto
+  crates. The UI has **no** third-party JavaScript.
+* **Obtained**: from crates.io only (`deny.toml`, `[sources]`), with exact versions and checksums in
+  `Cargo.lock`; every build uses `--locked`. GitHub Actions are pinned to full commit hashes. The
+  website's Python tools are pinned in `requirements.txt`.
+* **Tracked**: Dependabot opens weekly update pull requests (crypto crates are bumped by hand, see
+  below); `cargo audit`, `cargo deny` and OSV-Scanner check every change against the RustSec and
+  OSV databases; every release ships a CycloneDX SBOM. See the scanning policy in
+  [`SECURITY.md`](https://github.com/ctrlaltmg/ctrlaltnotes/blob/main/SECURITY.md#dependency-and-code-scanning-policy).
+
 ## Dependency pins
 
 `argon2 = 0.5.3`, `chacha20poly1305 = 0.10.1`, `hkdf = 0.12`, `sha2 = 0.10`, `getrandom = 0.2`, `base64 = 0.22`. Do not bump the first two to their 0.6 / 0.11 lines without porting `crates/core/src/crypto.rs`.

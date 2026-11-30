@@ -117,6 +117,8 @@ jobs:
           for f in $(find . -name '*.cdx.json' -not -path './target/*' -not -path './dist/*'); do
             cp "$f" "dist/sbom-$(basename "$f")"
           done
+      - name: License
+        run: cp LICENSE dist/LICENSE.txt     # the AGPL text travels with every release
       - name: Checksums
         run: |
           set -euo pipefail
