@@ -69,8 +69,10 @@ check. CI runs the same on Linux, macOS and Windows; a pull request cannot be me
 ## Commits
 
 * Sign your commits (SSH or GPG): `main` only accepts signed commits.
-* Add a `Signed-off-by:` line (`git commit -s`), certifying the
-  [Developer Certificate of Origin](https://developercertificate.org/).
+* Add a `Signed-off-by:` line (`git commit -s`) to **every commit**, certifying the
+  [Developer Certificate of Origin](https://developercertificate.org/): that you wrote the change or
+  have the right to submit it under the project's license. The `sign-off` check in CI fails a pull
+  request with a commit that has none (`git rebase --signoff main` adds them).
 * Write the subject in the imperative ("Add theme setting"), 72 characters or less.
 
 ## Licensing of contributions

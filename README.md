@@ -22,7 +22,7 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 
 <p align="center"><img src="docs/media/live-preview.gif" alt="Writing a note with the side-by-side live preview" width="760"></p>
 
-> **Alpha (0.1.0-alpha.1).** Good for trying out, not yet for notes you cannot afford to lose; keep a copy of anything important. Not independently audited yet; see [Security](#security).
+> **Alpha (0.1.0-alpha.2).** Good for trying out, not yet for notes you cannot afford to lose; keep a copy of anything important. Not independently audited yet; see [Security](#security).
 
 ## Why CtrlAltNotes
 
@@ -51,6 +51,14 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 | Create a vault | Folders and search | Settings |
 |---|---|---|
 | ![Creating a vault](docs/media/create-vault.gif) | ![Folders and search](docs/media/folders-search.gif) | ![Settings](docs/media/settings.gif) |
+
+| Links, tags and the graph | Charts, flowcharts and math | Import from other apps |
+|---|---|---|
+| ![Following links between notes, the Tags view and the graph](docs/media/links-graph.gif) | ![Typing a chart, a flowchart and a formula](docs/media/charts-math.gif) | ![Importing an Evernote export](docs/media/import.gif) |
+
+| Images in notes | History and note locks |
+|---|---|
+| ![Attaching a picture to a note](docs/media/attachments.gif) | ![Restoring an earlier version and locking a note with its own password](docs/media/history-lock.gif) |
 
 ## Download and install
 
@@ -91,6 +99,9 @@ Shortcuts: `Ctrl`/`Cmd` + `B` sidebar, `E` preview, `L` lock. The full **[user g
 | Build from source | [`docs/technical/11-building.md`](docs/technical/11-building.md) |
 | Contributing and development setup | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | Changelog | [`docs/technical/18-changelog.md`](docs/technical/18-changelog.md) |
+| Who maintains it, roles, access | [`GOVERNANCE.md`](GOVERNANCE.md) |
+
+**Codebases.** All of the software (core, apps, web version, UI, tests, technical docs) is in this one repository. The website [ctrlaltnotes.com](https://ctrlaltnotes.com) is static HTML built from a separate repository; it is not part of the released software and ships nothing you install.
 
 ## Security
 

@@ -79,13 +79,13 @@ SAMPLES = {
         "Standard Notes Backup and Import File.txt": json.dumps({"items": [{"content_type": "Note", "content": {"title": "SN note", "text": "from **Standard Notes**"}}]}),
     }))],
     "Drafts": [f("drafts.json", json.dumps([{"content": "Idea\nwrite more", "tags": ["inbox"]}]))],
-    "Zoho / HTML": [f("Notebook.html", "<html><head><title>Zoho page</title><script>window.__ran=1</script></head><body><h1>Zoho page</h1><p>A <b>bold</b> <a href='javascript:alert(1)'>bad</a> <a href='https://example.com'>good</a></p>"
+    "Zoho / HTML": [f("Notebook.html", "<html><head><title>Zoho page</title><script>window.__ran=1</script></head><body><h1>Zoho page</h1><h2>Part <b>two</b></h2><p>A <b>bold</b> <a href='javascript:alert(1)'>bad</a> <a href='https://example.com'>good</a></p>"
                      "<ul><li>one</li><li>two<ul><li>deep</li></ul></li></ul><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>"
                      "<img src='data:image/png;base64," + base64.b64encode(PIC).decode() + "'><img src='https://tracker.example/p.gif'><img src='x' onerror='window.__ran=2'></body></html>", "text/html")],
     "OneNote (via exporter)": [f("onenote.zip", zipped({"Notebook/Section/Meeting.md": "# Meeting\n\n- [ ] follow up\n\n![](resources/board.png)", "Notebook/Section/resources/board.png": PIC}))],
 }
 ENML = ("<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE en-note SYSTEM \"http://xml.evernote.com/pub/enml2.dtd\">"
-        "<en-note><div>Packing <b>list</b></div><div><en-todo checked=\"true\"/>passport</div><div><en-todo/>charger</div>"
+        "<en-note><h2>Before <i>we</i> go</h2><div>Packing <b>list</b></div><div><en-todo checked=\"true\"/>passport</div><div><en-todo/>charger</div>"
         "<en-media hash=\"" + hashlib.md5(PIC).hexdigest() + "\" type=\"image/png\"/><script>window.__ran=3</script></en-note>")
 ENEX = ("<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE en-export SYSTEM \"http://xml.evernote.com/pub/evernote-export4.dtd\">"
         "<en-export><note><title>Trip to Lisbon</title><content><![CDATA[" + ENML + "]]></content><tag>travel</tag><tag>2026 plans</tag>"
@@ -140,6 +140,7 @@ try:
         check("Evernote: notes from .enex: %s" % r, "Imported 2 note(s) and 2 attachment(s)" in r)
         n = note_by_title("Trip to Lisbon")
         check("Evernote: checklists, formatting and tags come across", "- [x] passport" in n["body"] and "- [ ] charger" in n["body"] and "**list**" in n["body"] and "#travel" in n["body"] and "#2026-plans" in n["body"])
+        check("Evernote: headings keep their text (regression: a heading became '## ## ## ...')", n["body"].startswith("## Before *we* go\n") and "## ##" not in n["body"])
         ids = re.findall(r"attachment:([0-9a-f]{32})", n["body"])
         kinds = sorted(call("get_attachment", {"id": i})["mime"] for i in ids)
         check("Evernote: the image is placed where it was, the PDF is attached too", kinds == ["application/pdf", "image/png"] and n["body"].index("attachment:") > n["body"].index("charger"))
@@ -178,7 +179,7 @@ try:
         r = imp(SAMPLES["Zoho / HTML"])
         check("HTML: converted to Markdown, inline image kept: %s" % r, "Imported 1 note(s) and 1 attachment(s)" in r)
         n = note_by_title("Zoho page")["body"]
-        check("HTML: formatting, nested lists and tables", "**bold**" in n and "  - deep" in n and "| A | B |" in n and "[good](https://example.com)" in n)
+        check("HTML: headings, formatting, nested lists and tables", n.startswith("## Part **two**\n") and "# #" not in n and "**bold**" in n and "  - deep" in n and "| A | B |" in n and "[good](https://example.com)" in n)
         check("HTML: scripts never run, javascript: links and remote images are dropped",
               page.evaluate("window.__ran") is None and "javascript" not in n and "tracker.example" not in n)
 
