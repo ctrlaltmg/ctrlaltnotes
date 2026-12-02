@@ -26,7 +26,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, macos-15, windows-2022]
-    runs-on: ${{ matrix.os }}
+    # GitHub's Apple-silicon macOS runners are often unavailable ("not acquired by Runner ... capacity
+    # constraints"), so the macOS check runs on the Intel image. The check keeps its name, which the
+    # branch rules require.
+    runs-on: ${{ matrix.os == 'macos-15' && 'macos-15-intel' || matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

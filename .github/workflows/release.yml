@@ -31,7 +31,7 @@ jobs:
       matrix:
         include:
           - name: macos-universal
-            os: macos-15
+            os: macos-15-intel    # Apple-silicon runners are often out of capacity; the build is universal either way
             bundles: app,dmg
             tauri_args: --target universal-apple-darwin
           - name: windows-x64
@@ -69,7 +69,21 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: cargo tauri build --bundles ${{ matrix.bundles }} ${{ matrix.tauri_args }}
       - name: Web version binary
-        run: cargo build --release --locked -p ctrlaltnotes-server
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ runner.os }}" = macOS ]; then
+            # one universal binary for Apple silicon and Intel Macs
+            for t in aarch64-apple-darwin x86_64-apple-darwin; do
+              cargo build --release --locked -p ctrlaltnotes-server --target "$t"
+            done
+            mkdir -p target/release
+            lipo -create -output target/release/ctrlaltnotes-web \
+              target/aarch64-apple-darwin/release/ctrlaltnotes-web target/x86_64-apple-darwin/release/ctrlaltnotes-web
+            lipo -info target/release/ctrlaltnotes-web
+          else
+            cargo build --release --locked -p ctrlaltnotes-server
+          fi
       - name: Collect files
         shell: bash
         run: |
@@ -79,7 +93,7 @@ jobs:
           find target -path '*/release/bundle/*' -type f \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp {} dist/ \;
           case "${{ runner.os }}" in
             Windows) cp target/release/ctrlaltnotes-web.exe "dist/ctrlaltnotes-web-${ver}-windows-x64.exe" ;;
-            macOS)   cp target/release/ctrlaltnotes-web     "dist/ctrlaltnotes-web-${ver}-macos-arm64" ;;
+            macOS)   cp target/release/ctrlaltnotes-web     "dist/ctrlaltnotes-web-${ver}-macos-universal" ;;
             Linux)   cp target/release/ctrlaltnotes-web     "dist/ctrlaltnotes-web-${ver}-linux-x64" ;;
           esac
           ls -la dist

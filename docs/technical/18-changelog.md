@@ -23,6 +23,7 @@ order: 18
 * Fix (found by fuzzing): some floating-point numbers in JSON came back one digit different after encrypting and decrypting an object. JSON is now parsed exactly (`serde_json` `float_roundtrip`). The app itself stores no floats, so no vault was affected.
 * Fix: importing HTML or Evernote notes turned every heading into a row of `##` and lost its text. Found while recording the screenshots; the import test now checks headings.
 * Fix: two messages shown at once (for example "Version restored" and "Note locked") were drawn on top of each other. They now stack.
+* The macOS web version is now one universal binary (`ctrlaltnotes-web-…-macos-universal`) for Apple silicon and Intel Macs; it was Apple silicon only. macOS CI and the macOS release build run on GitHub's Intel runners, because the Apple-silicon ones were repeatedly out of capacity.
 * CI: the weekly fuzz run was stopped by its 45-minute limit since the number of targets grew to 10; it now has 130 minutes.
 * Dependencies: `sha2` 0.11.2 (used by Tauri at build time) was yanked; moved to 0.11.3.
 * New: [`GOVERNANCE.md`](https://github.com/ctrlaltmg/ctrlaltnotes/blob/main/GOVERNANCE.md); dependency and code-scanning thresholds and a secrets policy in [`SECURITY.md`](https://github.com/ctrlaltmg/ctrlaltnotes/blob/main/SECURITY.md); a VEX document (`docs/vex.openvex.json`); a `sign-off` CI check; releases now include `LICENSE.txt`.
