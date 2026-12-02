@@ -5,6 +5,10 @@ order: 18
 ---
 # Changelog
 
+## Unreleased
+
+* Release build: only CtrlAltNotes packages are attached to a release. 0.1.0-alpha.2 also carries two of Tauri's build tools (`linuxdeploy-*.AppImage`); they are not part of CtrlAltNotes and can be ignored. Releases are immutable, so they stay on that release page.
+
 ## 0.1.0-alpha.2 (2026-11-29)
 
 * **Note features** (see [Note features](20-note-features.md)), all inside the encrypted vault:
