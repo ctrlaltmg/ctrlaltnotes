@@ -14,7 +14,7 @@ order: 18
 * Flowcharts: `(rounded)`, `{decision}`, `((circle))` and `[/input/]` shapes, dashed `-->` and bold `==>` arrows, `direction: LR`, labels on a pill, long names wrapped; drawn at their natural size.
 * Math: matrices and `cases`, limits above and below `\sum`/`\lim` in display math, `\mathbb`/`\mathbf`/`\mathcal` letters, accents, `\binom`, `\overset`, `\not` and many more symbols; one-line `$$…$$`.
 * Security: the release gate and CI reject any HTML-string or string-as-code API in `ui/` (`scripts/ui-safety.sh`); the Markdown robustness test also renders 500 seeded random documents mixing every syntax and checks nothing unsafe comes out; the cryptography page explains why the vault needs no post-quantum migration (256-bit symmetric keys only).
-* Tests: a new Markdown feature suite (77 checks); the browser test waits for real events instead of fixed pauses and runs against the release server (about 25% faster); CI reuses compiled dependencies between runs (saved only from `main`).
+* Tests: a new Markdown feature suite (78 checks); the browser test waits for real events instead of fixed pauses and runs against the release server (about 25% faster); CI reuses compiled dependencies between runs (saved only from `main`).
 * Docs: [roadmap](https://github.com/ctrlaltmg/ctrlaltnotes/blob/main/ROADMAP.md), [assurance case](21-assurance-case.md), coding style and code review rules in `CONTRIBUTING.md`, continuity plan in `GOVERNANCE.md`.
 * Every source file now has an `SPDX-FileCopyrightText` line, checked by the release gate.
 * Dependencies: `pin-project-lite` 0.2.17 (used by Tauri on Linux) was yanked; moved to 0.2.19.

@@ -88,6 +88,7 @@ CASES = [
     ("flowchart shapes", "```flow\n(Start) -> {Ready?}\n{Ready?} -> [Ship] : yes\n{Ready?} -> [/Fix/] : no\n[Ship] -> ((Done))\n```",
      "d.querySelector('rect.viz-round') && d.querySelector('polygon.viz-decision') && d.querySelector('polygon.viz-io') && d.querySelector('circle.viz-circle') && d.querySelectorAll('.viz-box').length==5"),
     ("flowchart arrow styles", "```flow\nA --> B\nB ==> C\nC -> A\n```", "d.querySelector('.viz-edge.viz-dash') && d.querySelector('.viz-edge.viz-thick') && d.querySelectorAll('.viz-edge').length==3"),
+    ("arrows need no spaces, and a dash inside a name is kept", "```flow\nRe-check->B-->C==>D\n```", "[...d.querySelectorAll('text.viz-t')].map(e=>e.textContent).join()=='Re-check,B,C,D' && d.querySelectorAll('.viz-dash').length==1 && d.querySelectorAll('.viz-thick').length==1"),
     ("flowchart left to right", "```flow\ndirection: LR\nA -> B -> C\n```", "(b=>+b[0].getAttribute('y')==+b[1].getAttribute('y') && +b[1].getAttribute('x')>+b[0].getAttribute('x'))(d.querySelectorAll('rect.viz-box'))"),
     ("flowchart labels on a pill", "```flow\nA -> B : yes\n```", "d.querySelector('rect.viz-lbg') && d.querySelector('.viz-elabel').textContent=='yes'"),
     ("long box names wrap", "```flow\nA very long box name that needs more than one line -> B\n```", "d.querySelectorAll('tspan').length>=3"),

@@ -247,6 +247,17 @@
     if ((m = /^\[(.+)\]$/.exec(t))) return ['box', m[1]];
     return [null, t];
   }
+  /* "A -> B ==> C" into ['A', '', 'B', 'thick', 'C']: box, arrow style, box, … */
+  const ARROWS = [['==>', 'thick'], ['-' + '->', 'dash'], ['->', '']];
+  function splitArrows(line) {
+    const out = []; let start = 0, i = 0;
+    while (i < line.length) {
+      const a = ARROWS.find(([tok]) => line.startsWith(tok, i));
+      if (a) { out.push(line.slice(start, i).trim(), a[1]); i += a[0].length; start = i; } else i++;
+    }
+    out.push(line.slice(start).trim());
+    return out;
+  }
   function parseFlow(text) {
     const nodes = new Map(), edges = [];
     let dir = 'TB';
@@ -260,14 +271,14 @@
       const line = raw.trim(); if (!line || line.startsWith('#')) continue;
       const d = /^direction\s*:\s*(TB|TD|LR|BT|RL)$/i.exec(line);
       if (d) { dir = /^(LR|RL)$/i.test(d[1]) ? 'LR' : 'TB'; continue; }
-      const parts = line.split(/\s*(-->|==>|->)\s*/);       // node, arrow, node, arrow, …
+      const parts = splitArrows(line);                     // box, arrow style, box, arrow style, …
       if (parts.length === 1) { node(line); continue; }
       let label = '';
       const last = parts[parts.length - 1], c = last.lastIndexOf(':');
       if (c >= 0) { label = clip(last.slice(c + 1).trim(), 30); parts[parts.length - 1] = last.slice(0, c); }
       for (let k = 0; k + 2 < parts.length; k += 2) {
         if (edges.length >= MAX_EDGES) throw new Error('at most ' + MAX_EDGES + ' arrows');
-        const style = parts[k + 1] === '-->' ? 'dash' : parts[k + 1] === '==>' ? 'thick' : '';
+        const style = parts[k + 1];
         edges.push({ a: node(parts[k]), b: node(parts[k + 2]), label: k + 3 === parts.length ? label : '', style });
       }
     }
