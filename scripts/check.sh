@@ -51,6 +51,9 @@ missing=$(git ls-files '*.rs' '*.js' '*.py' '*.sh' '*.css' '*.html' | while read
 done)
 if [ -n "$missing" ]; then printf 'missing SPDX lines:\n%s\n' "$missing"; exit 1; fi
 
+step "UI never builds HTML from strings or runs strings as code"
+./scripts/ui-safety.sh
+
 step "UI JavaScript syntax"
 for f in ui/*.js; do node --check "$f"; done
 

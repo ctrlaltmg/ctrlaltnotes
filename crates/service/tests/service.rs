@@ -441,6 +441,11 @@ fn settings_default_persist_and_validate() {
     assert_eq!(st["settings"]["live_preview"], Value::Bool(true));
     assert_eq!(st["settings"]["toolbar"], Value::Bool(true));
     assert_eq!(
+        st["settings"]["daily_note"],
+        Value::Bool(true),
+        "the daily note is on by default"
+    );
+    assert_eq!(
         st["settings"]["auto_lock"].as_i64(),
         Some(300),
         "default auto-lock is 5 minutes"
@@ -454,7 +459,7 @@ fn settings_default_persist_and_validate() {
     call(
         &s,
         "set_settings",
-        json!({"auto_sync": false, "live_preview": false, "sync_interval": 120, "start_note": "last", "auto_lock": 600}),
+        json!({"auto_sync": false, "live_preview": false, "sync_interval": 120, "start_note": "last", "auto_lock": 600, "daily_note": false}),
     )
     .unwrap();
     for bad in [
@@ -463,6 +468,8 @@ fn settings_default_persist_and_validate() {
         json!({"sync_interval": 99999}),
         json!({"unknown": true}),
         json!({"toolbar": 1}),
+        json!({"daily_note": "no"}),
+        json!({"daily_note": 0}),
         json!({"start_note": "first"}),
         json!({"start_note": true}),
         json!({"auto_lock": 30}),
@@ -480,6 +487,7 @@ fn settings_default_persist_and_validate() {
     assert_eq!(st["settings"]["live_preview"], Value::Bool(false));
     assert_eq!(st["settings"]["sync_interval"].as_i64(), Some(120));
     assert_eq!(st["settings"]["start_note"], json!("last"));
+    assert_eq!(st["settings"]["daily_note"], Value::Bool(false));
     assert_eq!(st["settings"]["auto_lock"].as_i64(), Some(600));
     assert_eq!(
         st["idle_lock"].as_i64(),

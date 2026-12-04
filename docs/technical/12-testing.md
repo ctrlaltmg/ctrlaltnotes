@@ -10,9 +10,10 @@ order: 12
 | Core unit + integration | `crates/core/tests/` (`vault`, `sync`, `security`, `kat`, `features`) | Format, sync convergence, password policy, quick-unlock binding, RFC known answers; pin/favourite/archive, trash, history, attachments (metadata removal), note lock (never on disk or in search), tags, links, graph, import, and the sync field merge |
 | Service | `crates/service/tests/service.rs` | Command validation, throttling (including note passwords), settings, quick unlock, export, locked-state refusals, every new command |
 | Server | `crates/server/tests/http.rs` | 17 raw-socket tests: headers, token, Host/Origin, smuggling, limits, slowloris, IPv6 bind |
-| Browser end-to-end | `tests/e2e_ui.py` | 134 checks of the real UI against the real server binary (Playwright, WebAuthn virtual authenticator), including every note feature and that no attachment name, image or location data reaches the disk unencrypted |
+| Browser end-to-end | `tests/e2e_ui.py` | 140 checks of the real UI against the real server binary (Playwright, WebAuthn virtual authenticator), including every note feature and that no attachment name, image or location data reaches the disk unencrypted |
 | Import from other apps | `tests/import_formats.py` | 34 checks: realistic sample exports of Notion, Evernote, Google Keep, Obsidian, Day One, Bear, Simplenote, Standard Notes, Drafts, HTML and a OneNote exporter go through the real UI; notes, folders, headings, tags, links and attachments are checked in the vault; zip bombs, ZIP64, `../` paths, broken zips and broken `.enex` files are handled; scripts in imported HTML never run; nothing reaches the disk unencrypted |
-| Markdown robustness | `tests/md_robustness.py` | 28 adversarial notes (also tags, links, math, charts and flowcharts) render quickly and never throw; no image is loaded without the app's resolver; charts have no inline styles or scripts |
+| Markdown features | `tests/md_features.py` | 77 checks: every Markdown construct (headings, emphasis, escapes, links and autolinks, nested and numbered lists, tasks, tables, quotes, callouts, code, footnotes), every chart type and option, every flowchart shape and arrow, and the math commands render to the right structure; all of it together has no inline style, script, loaded image or unsafe link |
+| Markdown robustness | `tests/md_robustness.py` | 28 adversarial notes (also tags, links, math, charts and flowcharts) and 500 seeded random documents mixing every syntax render quickly and never throw, with no inline style, script, image, event attribute or unsafe link; no image is loaded without the app's resolver; charts have no inline styles or scripts |
 | Fuzzing | `crates/core/fuzz/` (`cargo fuzz`, 10 targets) | Vault header, `.can` objects, decrypted-object validation and round trip (`object_json`), seal/open round trip, padding, bundle files, password and base64 input, import parsers (`import_file`), photo metadata removal (`media_clean`), tag and link parsing (`tags_and_links`): no panic, no wrong result on any bytes. CI workflow `fuzz`: 2 min per target on changes, 10 min weekly |
 
 ## Running
@@ -20,9 +21,10 @@ order: 12
 ```bash
 cargo test
 pip install playwright && playwright install chromium
-cargo build -p ctrlaltnotes-server
-python3 tests/e2e_ui.py target/debug/ctrlaltnotes-web
-python3 tests/import_formats.py target/debug/ctrlaltnotes-web
+cargo build --release -p ctrlaltnotes-server    # the binary users get; Argon2id is much faster than in a debug build
+python3 tests/e2e_ui.py target/release/ctrlaltnotes-web
+python3 tests/import_formats.py target/release/ctrlaltnotes-web
+python3 tests/md_features.py
 python3 tests/md_robustness.py
 ```
 

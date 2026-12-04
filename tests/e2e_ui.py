@@ -32,9 +32,19 @@ def ctx_new(page, label):
     page.get_by_role("menuitem", name=label).click()
 
 
-def toggle_state(page, key):
-    page.wait_for_timeout(400)   # the switch updates once the setting is saved
-    return page.locator(f"#set-{key}").get_attribute("aria-checked") == "true"
+def toggle_is(page, key, want):
+    """True when the switch shows `want`; waits for it (the switch updates once the setting is saved)."""
+    sw = page.locator(f"#set-{key}")
+    try:
+        expect(sw).to_have_attribute("aria-checked", "true" if want else "false", timeout=4000)
+    except AssertionError:
+        pass
+    return sw.get_attribute("aria-checked") == ("true" if want else "false")
+
+
+def saved(page):
+    """Wait until the note being edited is encrypted and written (typing shows "Editing…" first)."""
+    expect(page.locator("#status")).to_have_text(re.compile("^Saved"), timeout=8000)
 
 try:
     with sync_playwright() as p:
@@ -83,9 +93,9 @@ try:
         page.get_by_role("button", name="Settings").click()
         dlg = page.get_by_role("dialog", name="Settings")
         expect(dlg).to_be_visible(); check("settings open in a popup window")
-        check("auto-sync is ON by default", toggle_state(page, "auto_sync"))
-        check("live preview is ON by default", toggle_state(page, "live_preview"))
-        check("formatting toolbar is ON by default", toggle_state(page, "toolbar"))
+        check("auto-sync is ON by default", toggle_is(page, "auto_sync", True))
+        check("live preview is ON by default", toggle_is(page, "live_preview", True))
+        check("formatting toolbar is ON by default", toggle_is(page, "toolbar", True))
         check("export is offered in the web version too", page.get_by_text("Export to Markdown files").count() == 1)
         page.get_by_role("button", name="Close settings").click()
         expect(dlg).to_have_count(0)
@@ -247,7 +257,7 @@ try:
         # ---------------------------------------------------------------- sync settings persist
         page.get_by_role("button", name="Settings").click()
         page.locator("#set-auto_sync").click()
-        check("auto-sync can be disabled", not toggle_state(page, "auto_sync"))
+        check("auto-sync can be disabled", toggle_is(page, "auto_sync", False))
         page.get_by_role("button", name="Close settings").click()
         check("with auto-sync off there is still no Sync button", page.get_by_role("button", name="Sync", exact=True).count() == 0)
         # switching it back on syncs by itself, no click needed
@@ -305,7 +315,7 @@ try:
         page.locator("#tree").get_by_text("Newest").click()
         expect(page.get_by_label("Title")).to_have_value("Newest")
         page.get_by_role("button", name="Settings").click()
-        check("settings switches show live preview and toolbar as on", toggle_state(page, "live_preview") and toggle_state(page, "toolbar"))
+        check("settings switches show live preview and toolbar as on", toggle_is(page, "live_preview", True) and toggle_is(page, "toolbar", True))
         page.get_by_role("button", name="Close settings").click()
 
         # ---------------------------------------------------------------- security key / fingerprint (virtual FIDO2 authenticator with PRF)
@@ -388,8 +398,9 @@ try:
         page.get_by_role("button", name="Close settings").click()
         page.get_by_role("button", name="Settings").click()
         check("the chosen auto-lock interval is kept", page.locator("#set-auto_lock").input_value() == "60")
-        page.locator("#set-auto_lock").select_option("0"); page.wait_for_timeout(400)
-        check("'Never' says so plainly", "Never locks by itself" in page.locator(".srow", has=page.locator("#set-auto_lock")).inner_text())
+        page.locator("#set-auto_lock").select_option("0")
+        expect(page.locator(".srow", has=page.locator("#set-auto_lock"))).to_contain_text("Never locks by itself")
+        check("'Never' says so plainly")
         page.locator("#set-auto_lock").select_option("300"); page.wait_for_timeout(400)
         page.get_by_role("button", name="Close settings").click()
         page.get_by_role("button", name="Lock", exact=True).click()     # the next part needs the vault locked
@@ -446,19 +457,21 @@ try:
             expect(page.get_by_label("Title")).to_have_value(title)
             if body:
                 ta().fill(body)
-            expect(page.locator("#status")).to_have_text(re.compile("Saved|^$"), timeout=5000)
-            page.wait_for_timeout(900)
+            if body:
+                saved(page)
         def note_menu(item):
             page.locator(".nbar").get_by_role("button", name="Note actions").click()
             page.get_by_role("menuitem", name=item).click()
 
         # ---- pin and favourites
         row("Plan").first.click(); expect(page.get_by_label("Title")).to_have_value("Plan")
-        page.get_by_role("button", name="Pin note").click()
+        check("the note bar has no pin or star buttons (they are in the note menu)",
+              page.locator(".nbar").get_by_role("button", name=re.compile("Pin note|favourites")).count() == 0)
+        note_menu("Pin to top")
         first_note = page.locator("#tree > .row:not([aria-expanded])").first     # folders come first, then notes
         expect(first_note).to_contain_text("Plan")
         check("pinning a note puts it first in its folder", first_note.locator(".badge[aria-label=pinned]").count() == 1)
-        page.get_by_role("button", name="Add to favourites").click()
+        note_menu("Add to favourites")
         expect(page.locator("#tree .shead", has_text="Favourites")).to_be_visible()
         check("favourites are listed at the top of the sidebar", page.locator("#tree .shead + .row").first.inner_text().startswith("Plan"))
 
@@ -468,7 +481,7 @@ try:
         check("#tags render as chips (a tag inside `code` does not)", page.locator("#preview .tag").count() == 2)
         expect(page.locator("#preview .wikilink.missing")).to_have_count(2)
         check("[[links]] to notes that do not exist yet are marked")
-        page.wait_for_timeout(900)
+        saved(page)
         new_note("Linked", "Back to [[plan]] #ideas")
         expect(page.locator("#preview .wikilink:not(.missing)")).to_have_count(1)
         page.locator("#preview .wikilink").click()
@@ -524,13 +537,13 @@ try:
         got = page.evaluate("(id) => window.CAN.call('get_attachment', {id})", att_id)
         clean = base64.urlsafe_b64decode(got["data"] + "=" * (-len(got["data"]) % 4))
         check("the stored image has no location metadata", b"GPS" not in clean and b"tEXt" not in clean and clean.startswith(b"\x89PNG"))
-        page.wait_for_timeout(1200)
+        saved(page)
         leaks = [f for d in (tmp + "/vault/objects", cloud + "/objects") if os.path.isdir(d) for f in os.listdir(d) if b"holiday" in open(os.path.join(d, f), "rb").read() or b"GPS" in open(os.path.join(d, f), "rb").read()]
         check("neither the name nor the image reaches the disk unencrypted", not leaks)
 
         # ---- history
         ta().fill("Version two of the charts note")
-        page.wait_for_timeout(1200)
+        saved(page)
         note_menu("History…")
         dlg = page.get_by_role("dialog", name="History")
         expect(dlg).to_be_visible()
@@ -605,13 +618,25 @@ try:
         page.get_by_role("textbox", name="Note title").fill("Daily"); page.keyboard.press("Enter")
         expect(page.get_by_label("Title")).to_have_value("Daily")
         ta().fill("Journal for {{date}}\n\n- ")
-        page.wait_for_timeout(1200)
+        saved(page)
         day = datetime.date.today().isoformat()
         page.get_by_role("button", name="Today", exact=True).click()
         expect(page.get_by_label("Title")).to_have_value(day)
         check("Today opens a daily note made from the Daily template: %r" % ta().input_value(), ta().input_value().startswith("Journal for " + day))
         page.get_by_role("button", name="Today", exact=True).click(); page.wait_for_timeout(500)
         check("Today opens the same note again (no duplicates)", page.locator("#tree .row", has_text=day).count() == 1)
+        page.get_by_role("button", name="Settings").click(); page.locator("#set-daily_note").click()
+        check("the daily note can be turned off in Settings", toggle_is(page, "daily_note", False))
+        page.get_by_role("button", name="Close settings").click()
+        check("with the daily note off there is no Today button", page.get_by_role("button", name="Today", exact=True).count() == 0)
+        check("turning it off keeps the existing daily notes", page.locator("#tree .row", has_text=day).count() == 1)
+        page.get_by_role("button", name="Settings").click()
+        check("the daily note stays off when Settings is reopened", toggle_is(page, "daily_note", False))
+        page.get_by_role("button", name="Close settings").click()
+        page.get_by_role("button", name="Settings").click(); page.locator("#set-daily_note").click()
+        check("the daily note can be turned back on", toggle_is(page, "daily_note", True))
+        page.get_by_role("button", name="Close settings").click()
+        expect(page.get_by_role("button", name="Today", exact=True)).to_be_visible()
         ctx_new(page, "New note")
         page.get_by_role("textbox", name="Note title").fill("From template")
         page.get_by_label("Template").select_option(label="Daily"); page.keyboard.press("Enter")

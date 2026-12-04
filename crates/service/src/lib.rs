@@ -252,6 +252,8 @@ pub struct Settings {
     pub live_preview: bool,
     /// Show the formatting toolbar (bold, italic, ...).
     pub toolbar: bool,
+    /// Show the "Today" button that opens (or creates) the daily note.
+    pub daily_note: bool,
     /// What the main window shows right after unlocking: `blank` (nothing selected) or
     /// `last` (the most recently edited note).
     pub start_note: String,
@@ -273,6 +275,7 @@ impl Default for Settings {
             sync_interval: 60,
             live_preview: true,
             toolbar: true,
+            daily_note: true,
             start_note: "blank".to_string(),
             auto_lock: None,
         }
@@ -1036,6 +1039,7 @@ impl Service {
                         ("auto_sync", Value::Bool(b)) => st.auto_sync = *b,
                         ("live_preview", Value::Bool(b)) => st.live_preview = *b,
                         ("toolbar", Value::Bool(b)) => st.toolbar = *b,
+                        ("daily_note", Value::Bool(b)) => st.daily_note = *b,
                         ("start_note", Value::String(x))
                             if START_NOTE_VALUES.contains(&x.as_str()) =>
                         {
@@ -1345,6 +1349,7 @@ fn settings_value(st: &Settings, default_lock_secs: u64) -> Value {
         ("sync_interval", num(st.sync_interval as i64)),
         ("live_preview", Value::Bool(st.live_preview)),
         ("toolbar", Value::Bool(st.toolbar)),
+        ("daily_note", Value::Bool(st.daily_note)),
         ("start_note", vs(&st.start_note)),
         (
             "auto_lock",
@@ -1372,6 +1377,9 @@ fn load_settings(path: &Path) -> (Option<SyncTarget>, Settings) {
     }
     if let Some(Value::Bool(b)) = m.get("toolbar") {
         st.toolbar = *b;
+    }
+    if let Some(Value::Bool(b)) = m.get("daily_note") {
+        st.daily_note = *b;
     }
     if let Some(x) = m.get("start_note").and_then(|x| x.as_str()) {
         if START_NOTE_VALUES.contains(&x) {
@@ -1416,6 +1424,7 @@ fn save_settings(path: &Path, t: Option<&SyncTarget>, st: &Settings) -> Result<(
     m.insert("sync_interval".to_string(), num(st.sync_interval as i64));
     m.insert("live_preview".to_string(), Value::Bool(st.live_preview));
     m.insert("toolbar".to_string(), Value::Bool(st.toolbar));
+    m.insert("daily_note".to_string(), Value::Bool(st.daily_note));
     m.insert("start_note".to_string(), vs(&st.start_note));
     if let Some(n) = st.auto_lock {
         m.insert("auto_lock".to_string(), num(n as i64));
