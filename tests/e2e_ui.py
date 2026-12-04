@@ -259,8 +259,9 @@ try:
             page.wait_for_timeout(250)
         cloud_files = done()
         check("encrypted objects reached the sync folder", len(cloud_files) >= 2 and all(f.endswith(".can") for f in cloud_files))
-        for f in cloud_files:
-            check("cloud file has no plaintext: " + f[:6], b"Plan" not in open(os.path.join(cloud, "objects", f), "rb").read())
+        # one check for every file, so the count does not depend on how many objects synced so far
+        check("no cloud file contains plaintext",
+              all(b"Plan" not in open(os.path.join(cloud, "objects", f), "rb").read() for f in cloud_files))
 
         # ---------------------------------------------------------------- lock / unlock
         page.get_by_role("button", name="Lock", exact=True).click()
