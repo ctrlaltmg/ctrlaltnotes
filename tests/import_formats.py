@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 """Import from other notes apps, end to end: realistic sample exports of each app go through the
 real UI and the real server; the result is checked inside the vault. Also hostile archives.
 

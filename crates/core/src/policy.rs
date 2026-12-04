@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Password policy for NEW passwords (vault creation, password change), following
 //! NIST SP 800-63B-4 and OWASP guidance:
 //!   * length is what matters: at least 15 characters (the password is the only factor

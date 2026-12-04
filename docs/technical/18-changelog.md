@@ -7,6 +7,9 @@ order: 18
 
 ## Unreleased
 
+* Docs: [roadmap](https://github.com/ctrlaltmg/ctrlaltnotes/blob/main/ROADMAP.md), [assurance case](21-assurance-case.md), coding style and code review rules in `CONTRIBUTING.md`, continuity plan in `GOVERNANCE.md`.
+* Every source file now has an `SPDX-FileCopyrightText` line, checked by the release gate.
+* Dependencies: `pin-project-lite` 0.2.17 (used by Tauri on Linux) was yanked; moved to 0.2.19.
 * Release build: only CtrlAltNotes packages are attached to a release. 0.1.0-alpha.2 also carries two of Tauri's build tools (`linuxdeploy-*.AppImage`); they are not part of CtrlAltNotes and can be ignored. Releases are immutable, so they stay on that release page.
 
 ## 0.1.0-alpha.2 (2026-11-29)

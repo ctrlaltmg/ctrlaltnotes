@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 #![allow(dead_code)]
 use ctrlaltnotes_core::{KdfParams, Vault, KDF_MIN};
 use std::path::{Path, PathBuf};

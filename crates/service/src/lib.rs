@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! The application backend, written once and used by BOTH front ends:
 //!   * `ctrlaltnotes-server`  (web version: HTTP -> `Service::dispatch`)
 //!   * `app`                 (native macOS / Windows / Linux apps: IPC -> `Service::dispatch`)

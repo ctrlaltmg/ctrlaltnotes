@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Cryptographic primitives (vault format v1). Nothing is hand-rolled: every primitive comes
 //! from the RustCrypto crates.
 //!

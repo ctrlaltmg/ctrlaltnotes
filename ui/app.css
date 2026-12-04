@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* Theme: dark by default; <html data-theme="light|system"> switches it (Settings → Appearance). */
 :root{--bg:#161615;--panel:#1c1c1b;--fg:#e8e8e5;--mute:#8d8d88;--line:#2c2c2a;--acc:#7fb5a3;--danger:#e07a7a;color-scheme:dark;--logo-l:none;--logo-d:block;
 --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}

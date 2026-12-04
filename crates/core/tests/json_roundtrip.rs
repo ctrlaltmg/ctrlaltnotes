@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Regression tests for findings of the fuzz targets in crates/core/fuzz.
 use ctrlaltnotes_core::crypto::{open_sealed, seal, TYPE_NOTE};
 use serde_json::{json, Value};

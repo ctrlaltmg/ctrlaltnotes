@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 """Browser end-to-end test of the real UI against the real web server binary.
 
 Optional (needs Python + Playwright):  pip install playwright && playwright install chromium

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 use std::fmt;
 
 /// Every failure. Messages are deliberately generic (no oracle for attackers, no paths leaked).

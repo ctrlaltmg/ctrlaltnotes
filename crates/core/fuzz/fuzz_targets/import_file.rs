@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Importing from other apps reads files the user picked: any path and text must parse
 //! without a panic, and the result must stay inside the limits the vault enforces.
 #![no_main]

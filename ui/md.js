@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* Minimal, XSS-safe Markdown renderer.
  * Builds DOM nodes with createElement/textContent ONLY. There is no HTML-string injection, no raw HTML
  * pass-through, no remote images (tracking), and links are limited to http(s)/mailto.

@@ -35,6 +35,34 @@ cd crates/core/fuzz && cargo +nightly-2026-11-28 fuzz run bundle_unpack -- -max_
 
 A failing input is saved under `crates/core/fuzz/artifacts/`. Fix the bug, add it as a regular test (see `crates/core/tests/json_roundtrip.rs`), then rerun the target.
 
+## Coverage
+
+Measured with [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) over the Rust test suites
+(the core, service and web server: all of the cryptography, vault format, sync, import and API
+code), on 2026-12-04 at 0.1.0-alpha.2:
+
+| Measure | Coverage |
+|---|---|
+| Lines | 90.9% |
+| Regions (statements and sub-expressions) | 88.9% |
+| Functions | 90.0% |
+| Branches (nightly compiler) | 70.5% |
+
+`crates/server/src/main.rs` (0%) only parses arguments and starts the server; the server itself
+is tested through `crates/server/src/lib.rs` (93% of lines). The least-covered file is
+`crates/core/src/media.rs` (63% of lines), the photo-metadata remover, which is also fuzzed (`media_clean`).
+The desktop shell (`app/`) and the JavaScript UI are not part of these numbers; the UI is covered
+by the browser end-to-end, import and Markdown suites above.
+
+```bash
+cargo install cargo-llvm-cov --locked && rustup component add llvm-tools   # once
+cargo llvm-cov --release --workspace --exclude ctrlaltnotes-desktop --summary-only
+cargo +nightly llvm-cov --release --branch --workspace --exclude ctrlaltnotes-desktop --summary-only
+```
+
+Tests run in release mode, as in the gate: a few auto-lock tests use short timers, and an
+unoptimised build spends longer than those timers deriving the Argon2id key.
+
 ## Release gate
 
 ```bash

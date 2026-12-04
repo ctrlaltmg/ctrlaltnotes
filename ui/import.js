@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* Reading exports of other notes apps, in the page, before anything reaches the vault.
  *
  *  - .zip archives (Notion, Bear backups, Google Takeout, Standard Notes, Simplenote, Joplin

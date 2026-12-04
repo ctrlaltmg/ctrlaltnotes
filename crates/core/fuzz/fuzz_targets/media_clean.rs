@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Attachments are cleaned of photo metadata before they are stored. Any bytes must be
 //! cleaned or refused without a panic; a cleaned file keeps its type, holds none of the
 //! removed metadata, and cleaning it again changes nothing.

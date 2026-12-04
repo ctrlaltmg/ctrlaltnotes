@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 use ctrlaltnotes_core::KDF_MIN;
 use ctrlaltnotes_service::{ApiError, Service, ServiceConfig, SyncKind, SyncTarget};
 use serde_json::{json, Value};

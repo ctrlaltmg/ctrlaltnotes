@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! CtrlAltNotes native app (macOS, Windows and Linux). A thin Tauri shell around `ctrlaltnotes-service`,
 //! the same backend the web version uses. Everything is self-contained: the encrypted vault
 //! lives in the app's own data folder, there is no server, no port and no command line.

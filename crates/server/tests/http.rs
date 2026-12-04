@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Raw-socket tests against the real server: the security properties are properties of the
 //! bytes on the wire, so we speak HTTP by hand.
 use ctrlaltnotes_core::KDF_MIN;

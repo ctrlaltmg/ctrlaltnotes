@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! `#tags` and `[[wiki links]]` found in note text. Pure functions over decrypted text: the
 //! results live in memory only (the tag list, backlinks and the graph are rebuilt after every
 //! unlock and never written to disk). Locked notes are never read.

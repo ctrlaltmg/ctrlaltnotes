@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Attachments: type detection from the bytes (never from the name the page sends) and
 //! removal of the metadata that photos carry (camera, date, **GPS location**).
 //!

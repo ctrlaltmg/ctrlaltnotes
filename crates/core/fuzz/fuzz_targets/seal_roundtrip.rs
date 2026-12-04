@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Any JSON object that can be sealed must open again to exactly the same object
 //! (padding, canonical JSON and the envelope agree with each other).
 #![no_main]

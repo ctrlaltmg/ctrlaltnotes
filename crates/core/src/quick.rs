@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Quick unlock slot: unlock with a hardware security key or a platform authenticator
 //! (fingerprint / Face / Windows Hello) instead of typing the password.
 //!

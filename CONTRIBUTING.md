@@ -65,6 +65,40 @@ check. CI runs the same on Linux, macOS and Windows; a pull request cannot be me
   update to the matching page in `docs/technical/`.
 * The UI never builds HTML from strings; paths are never accepted from the page.
 * Update `docs/technical/18-changelog.md` for user-visible changes.
+* Every source file starts with an `SPDX-License-Identifier: AGPL-3.0-only` line and an
+  `SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors` line (the release gate checks both).
+
+## Coding style
+
+* **Rust**: the standard [Rust style guide](https://doc.rust-lang.org/style-guide/) as applied by
+  `rustfmt` with its default settings, and every `clippy` lint at its default level, with warnings
+  as errors. Both are enforced by the release gate and CI.
+* **JavaScript** (`ui/`): plain modern JavaScript with no third-party code; DOM built with
+  `document.createElement` only, never HTML strings; no inline styles or scripts (the CSP forbids
+  them). `node --check` runs on every file in CI.
+* **Python** (tests and tools): [PEP 8](https://peps.python.org/pep-0008/).
+* **Shell**: `set -euo pipefail`, quoted variables.
+
+## Code review
+
+Every change reaches `main` through a pull request; direct pushes are blocked. Before merging, the
+reviewer checks that:
+
+1. all required checks pass (tests on three systems, audit, deny, secrets, UI, sign-off);
+2. the change does what its description says, and nothing else;
+3. there is a test that fails without the change;
+4. no new dependency, permission, network access or file path from the UI slipped in;
+5. cryptography, the vault format and sync are unchanged, or the change comes with known-answer or
+   compatibility tests and an updated page in `docs/technical/`;
+6. user-visible changes are in the changelog and the docs.
+
+A change is acceptable when all six hold. Review comments must be resolved before merging. Until
+there is a second maintainer, the maintainer reviews outside contributions and their own changes
+with this same list; see [`GOVERNANCE.md`](GOVERNANCE.md).
+
+New here? Issues labelled
+[`good first issue`](https://github.com/ctrlaltmg/ctrlaltnotes/labels/good%20first%20issue) are
+small tasks that need no knowledge of the cryptography.
 
 ## Commits
 
