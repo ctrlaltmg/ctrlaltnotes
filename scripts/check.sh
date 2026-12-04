@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 # Release gate: run before every commit and every build you ship. CI runs the same steps.
 # Fails on: formatting drift, any clippy warning, any failing test, any known vulnerability
 # in Cargo.lock, a dependency license that is not AGPL-compatible, a committed secret, a JavaScript
@@ -43,6 +44,12 @@ else
   echo "gitleaks missing: brew install gitleaks (or see https://github.com/gitleaks/gitleaks)" >&2
   exit 1
 fi
+
+step "License and copyright line in every source file"
+missing=$(git ls-files '*.rs' '*.js' '*.py' '*.sh' '*.css' '*.html' | while read -r f; do
+  head -6 "$f" | grep -q 'SPDX-License-Identifier: AGPL-3.0-only' && head -6 "$f" | grep -q 'SPDX-FileCopyrightText: ' || echo "$f"
+done)
+if [ -n "$missing" ]; then printf 'missing SPDX lines:\n%s\n' "$missing"; exit 1; fi
 
 step "UI JavaScript syntax"
 for f in ui/*.js; do node --check "$f"; done

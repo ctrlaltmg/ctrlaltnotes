@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* Unlock with a hardware security key or a platform authenticator (fingerprint / Face / Windows
  * Hello) using the WebAuthn "PRF" extension (CTAP2 hmac-secret). The authenticator derives a
  * 32-byte secret that only it can produce, after user verification. The backend wraps the vault

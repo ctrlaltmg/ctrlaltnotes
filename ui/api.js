@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* Transport abstraction. The UI is identical in both hosts:
  *   - Native desktop app (Tauri):  invoke('rpc', {cmd, args})  -> Rust Service::dispatch
  *   - Web version:                  POST /api/<cmd> (Bearer launch token) -> Rust Service::dispatch

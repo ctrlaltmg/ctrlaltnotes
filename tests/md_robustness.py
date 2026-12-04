@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 """Pentest regression (F-08, F-17): the Markdown renderer must stay fast and must not throw on
 adversarial notes. Runs md.js in headless Chromium: python3 tests/md_robustness.py"""
 import pathlib, sys, time

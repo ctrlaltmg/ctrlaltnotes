@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Pin / favourite / archive, trash, note history, attachments, note lock, tags, links,
 //! graph and import: behaviour and the privacy properties each one promises.
 mod common;

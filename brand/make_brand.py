@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 """Generates every icon / logo file for CtrlAltNotes from one design.
 Needs: rsvg-convert (librsvg), Pillow, fontTools.  Run:  python3 brand/make_brand.py
 Outputs: ui/ (web app icons), app/icons/ (desktop and mobile app icons), ../ctrlaltnotes-website/site/assets/ (website, if that sibling folder exists)."""

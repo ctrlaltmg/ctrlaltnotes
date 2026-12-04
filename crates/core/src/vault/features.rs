@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Note features on top of the vault: pin / favourite / archive, trash, note history,
 //! attachments, a second password on one note, #tags, [[links]] with backlinks and the graph,
 //! and importing from other apps.

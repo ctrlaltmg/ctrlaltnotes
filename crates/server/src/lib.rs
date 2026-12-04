@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Web host for the CtrlAltNotes backend. Deliberately tiny and dependency-free (std only):
 //! a localhost-only HTTP/1.1 server that exposes exactly
 //!   * `GET  /` and the four static UI files (embedded in the binary), and

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! `ctrlaltnotes-web`: the web version. Starts the local server and opens your browser.
 //! The ONLY command-line use is starting this program; the vault password is created and
 //! entered in the web page, never on the command line.

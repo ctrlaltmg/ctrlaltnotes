@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI (shared by the web version and the native apps).
  * No HTML-string injection anywhere: every node is built with createElement / textContent. */
 (function () {

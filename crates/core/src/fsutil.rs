@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Crash-safe, owner-only file helpers.
 use crate::crypto::random_bytes;
 use crate::error::{Result, VaultError};

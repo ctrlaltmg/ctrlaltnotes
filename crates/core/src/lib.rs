@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! CtrlAltNotes core: end-to-end encrypted Markdown vault (format v1).
 //!
 //! * `crypto`  – Argon2id, HKDF-SHA256, ChaCha20-Poly1305, sealed object files

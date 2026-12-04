@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Bundle files come from untrusted cloud storage. The harness adds the magic and a valid
 //! SHA-256 trailer, so the fuzzer reaches the record parser behind the integrity check.
 #![no_main]

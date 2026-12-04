@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Password policy and base64 decoding see user and file input: no panics on any string.
 #![no_main]
 use libfuzzer_sys::fuzz_target;

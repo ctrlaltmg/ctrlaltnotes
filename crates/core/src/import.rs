@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Importing notes from other apps. Every input is untrusted text chosen by the user; the
 //! parsers never panic, never follow paths (folder names are only labels inside the vault)
 //! and bound their work. Fuzzed in `crates/core/fuzz` (target `import_file`).

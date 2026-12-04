@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* Charts, flowcharts and math for the Markdown preview.
  * Same rules as md.js: every node is built with createElement(NS)/textContent, there are no
  * HTML strings, no inline styles (colours come from CSS classes in app.css) and nothing is

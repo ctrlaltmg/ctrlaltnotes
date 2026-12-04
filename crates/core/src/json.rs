@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Thin helpers over `serde_json::Value`. Objects are converted by hand (no derive) so every
 //! field is validated explicitly, and a canonical serializer gives byte-stable output
 //! (sorted keys, no whitespace, ASCII-only escapes).

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! #tags and [[links]] are read from every note to build the tag list, backlinks and the
 //! graph: any text must be indexed without a panic and within the stated limits.
 #![no_main]

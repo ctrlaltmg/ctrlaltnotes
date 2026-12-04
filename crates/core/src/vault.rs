@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Encrypted vault: notes (Markdown) organised in folders/subfolders.
 //!
 //! On disk (identical layout locally and in the synced cloud folder):

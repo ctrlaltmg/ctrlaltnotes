@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! A tiny, dependency-free ZIP writer ("stored" entries, no compression) used by the web
 //! version's export download. Names are UTF-8, sizes are capped well below ZIP64 territory.
 use crate::error::{Result, VaultError};

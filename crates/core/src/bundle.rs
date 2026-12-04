@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Single-file sync backend ("bundle").
 //!
 //! Some clouds (notably Proton Drive on phones, which exposes no third-party sync API) can only

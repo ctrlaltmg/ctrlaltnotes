@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! .can object files come from the sync folder: framing and authentication must reject any
 //! bytes without panicking.
 #![no_main]
