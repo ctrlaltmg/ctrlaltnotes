@@ -5,7 +5,7 @@ order: 18
 ---
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.3 (2026-12-04)
 
 * Settings → Editor → **Daily note**: hides the **Today** button for people who don't use it (on by default; existing daily notes are kept).
 * The pin and star buttons are gone from the top of a note; **Pin to top** and **Add to favourites** are in the note's **…** menu, as they already were in the left column.
