@@ -20,37 +20,75 @@ Every feature below follows the same rules as the rest of the app. Content lives
 | **Graph** | sidebar **Graph** | nothing extra | A force layout drawn as SVG with DOM calls; up to 400 notes; locked and archived notes are left out |
 | **Charts, flowcharts, math** | ` ```chart `, ` ```flow `, `$…$`, `$$…$$`; toolbar Chart / Flow / ∑ | nothing extra | Drawn by `ui/viz.js` with `createElementNS` only: no HTML strings, no inline styles (colours come from CSS classes), no third-party library. Inputs are bounded (60 chart rows, 6 series, 60 boxes, 120 arrows, 40 blocks per note, TeX depth 20) |
 | **Quick switcher** | `Ctrl/Cmd+O` | nothing | Searches titles already in memory; can create a note from what was typed |
-| **Templates, daily note** | notes in a top-level **Templates** folder; sidebar **Today** | ordinary notes | `{{date}}`, `{{time}}`, `{{title}}` are filled in. **Today** opens or creates `YYYY-MM-DD` in **Daily notes**, from the template named **Daily** if there is one |
+| **Templates, daily note** | notes in a top-level **Templates** folder; sidebar **Today** | ordinary notes | `{{date}}`, `{{time}}`, `{{title}}` are filled in. **Today** opens or creates `YYYY-MM-DD` in **Daily notes**, from the template named **Daily** if there is one. The `daily_note` setting (Settings → Editor) hides the button; existing daily notes are kept |
 | **Import** | Settings → Data → Import… | ordinary notes (and attachments) in a new folder named after the export | Read on the device from the files the user picks; encrypted as they arrive. Zips, Evernote and HTML are read in `ui/import.js`, the text formats in `crates/core/src/import.rs` (fuzzed). See [Import](#import) |
+
+## Markdown
+
+`ui/md.js` renders, with DOM calls only: ATX and setext headings; paragraphs with hard line
+breaks (two trailing spaces or `\`); `**bold**`, `*italic*`, `***both***`, `~~strike~~`,
+`++underline++`, `==highlight==`, code spans; backslash escapes; links, `<autolinks>` and bare
+`https://` URLs (http, https and mailto only; a mailto keeps only the address; never a link inside
+a link); nested bullet and numbered lists (8 levels; a numbered list keeps its start number),
+task lists, multi-line items; tables with alignment; block quotes (8 levels) and callouts
+(`> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`, plus Obsidian's `INFO`, `SUCCESS`,
+`QUESTION`, `DANGER`, `BUG`, `EXAMPLE`, `QUOTE`); fenced (three backticks or `~~~`) and indented
+code; horizontal rules; footnotes (`[^id]` and `[^id]: text`, at most 200). Raw HTML is shown as
+text, and only images stored in the note are loaded. Footnote numbers scroll to the footnote
+instead of changing the page address, which carries the web version's session.
+`tests/md_features.py` checks every construct and `tests/md_robustness.py` the time limits.
 
 ## Charts
 
 ````markdown
 ```chart
-type: bar            (bar, line or pie)
+type: bar            (bar, hbar, line, area, pie or donut)
 title: Sales
 series: 2025, 2026   (optional names)
+stacked: yes         (bar, hbar, area)
+unit: €              (added to values; short units also to the axis)
+labels: yes          (values on the bars / points)
 Jan: 10, 12
 Feb: 14, 18
 ```
 ````
 
+The value axis uses tidy steps (1, 2, 2.5 or 5 × 10ⁿ) that end just above the data; lines and
+areas are monotone cubic curves, so they never overshoot a value. Every bar, slice and point has a
+`<title>` with its exact value, and the chart has a `<desc>` listing the data for screen readers.
+
 ## Flowcharts
 
 ````markdown
 ```flow
-Start -> Check
-Check -> Done : yes
-Check -> Fix : no
-Fix -> Check
+direction: TB        (or LR)
+(Start) -> {Check}
+{Check} -> [Done] : yes
+{Check} --> [/Fix/] : no
+[/Fix/] -> {Check}
+[Done] ==> ((End))
 ```
 ````
 
-Boxes are placed in rows by the longest path from the start; arrows that go back up (loops) are drawn around the side.
+Shapes: `[box]` (also plain text), `(rounded)`, `{decision}`, `((circle))`, `[/input or output/]`;
+a box is named by its text, and its first explicit shape wins. `-->` is dashed, `==>` bold. Boxes
+are placed in ranks by the longest path from the start; arrows that go back (loops) are drawn
+around the side (or underneath, left to right). Names wrap over up to three lines; arrow labels
+are drawn last, on a small pill. A flowchart is drawn at its natural size and shrinks to fit.
 
 ## Math
 
-`$E = mc^2$` inline, or a `$$` block. A TeX subset is rendered as MathML: `^`, `_`, `\frac`, `\sqrt` (with an index), Greek letters, common operators and arrows, `\text{}`, `\left`/`\right`. Prices such as `$5 and $10` stay plain text: a closing `$` must not be followed by a digit, and the text inside must not start or end with a space.
+`$E = mc^2$` inline, or a `$$` block (on its own lines or on one line). A TeX subset is rendered as
+MathML: `^`, `_`, `\frac`, `\binom`, `\sqrt` (with an index), Greek letters, operators, relations,
+arrows and set symbols, function names (`\sin`, `\lim`, `\det`, `\operatorname{}` …), `\text{}`,
+`\mathbb`, `\mathbf`, `\mathcal`, `\mathfrak`, `\mathsf`, `\mathtt` (as Unicode mathematical
+letters, since MathML Core renders only `mathvariant="normal"`), accents (`\hat`, `\bar`, `\vec`,
+`\tilde`, `\dot`, `\overline`, `\underline`, braces), `\overset`/`\underset`, `\not`,
+`\left`/`\right`, spacing commands, and the environments `matrix`, `pmatrix`, `bmatrix`,
+`Bmatrix`, `vmatrix`, `Vmatrix`, `cases`, `aligned` and `array` (50 rows × 20 columns). In display
+math, `\sum`, `\prod`, `\lim` and similar take their limits above and below. Unknown commands are
+shown as typed. Prices such as `$5 and $10` stay plain text: a closing `$` must not be followed by
+a digit, and the text inside must not start or end with a space; `\$` is always a dollar sign.
 
 ## Import
 

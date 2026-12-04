@@ -57,6 +57,32 @@ with sync_playwright() as p:
         ok = res["ok"] and ms < BUDGET_MS
         bad += not ok
         print(("PASS" if ok else "FAIL"), name, f"{ms:.0f}ms", res.get("err", ""))
+    # random documents mixing every piece of syntax (seeded, so a failure can be replayed)
+    res = page.evaluate("""() => {
+        let seed = 20261204; const rnd = (n) => { seed = (seed * 1103515245 + 12345) >>> 0; return seed % n; };
+        const P = ['# ', '## ', '\\n', '\\n\\n', '  \\n', '\\\\\\n', '- ', '  - ', '    - ', '1. ', '7) ', '- [ ] ', '- [x] ', '> ', '>> ', '> [!NOTE] ', '> [!warning]',
+                   '```', '```chart\\n', '```flow\\n', '~~~', '    ', '|', '|---|', ':-:', '---', '***', '___', '===', '*', '**', '***', '_', '__', '~~', '++', '==', '`', '``',
+                   '\\\\', '\\\\*', '\\\\$', '$', '$$', '[', ']', '(', ')', '[[', ']]', '[^1]', '[^1]: ', '!', '<', '>', 'https://example.com/a_b', 'http://x.example',
+                   'javascript:alert(1)', 'data:text/html,x', 'mailto:a@b.c?bcc=d', 'attachment:' + '0'.repeat(32), '#tag', '#', '{', '}', '^', '_', '\\\\frac', '\\\\begin{pmatrix}',
+                   '\\\\end{pmatrix}', '&', '\\\\\\\\', '\\\\sum', '\\\\mathbb{R}', '->', '-->', '==>', '(a)', '{b}', '((c))', '[/d/]', 'type: donut', 'stacked: yes', 'x: 1, 2', 'direction: LR',
+                   'word', 'two words', 'é', '😀', '<script>alert(1)</script>', '<img src=x onerror=alert(1)>', '"', "'", '\\t'];
+        const bad = []; let slow = 0;
+        for (let k = 0; k < 500; k++) {
+            let t = ''; const n = 5 + rnd(120);
+            for (let j = 0; j < n; j++) t += P[rnd(P.length)];
+            const t0 = performance.now();
+            try {
+                const d = document.createElement('div'); d.append(window.renderMarkdown(t));
+                if (d.querySelector('[style],script,iframe,object,embed,foreignObject,img')) bad.push([k, 'unsafe element', t]);
+                for (const a of d.querySelectorAll('[href]')) if (!/^(https?:|mailto:[^?#]*$|#$)/.test(a.getAttribute('href'))) bad.push([k, 'unsafe href ' + a.getAttribute('href'), t]);
+                for (const e of d.querySelectorAll('*')) for (const at of e.getAttributeNames()) if (/^on/i.test(at)) bad.push([k, 'event attribute', t]);
+            } catch (e) { bad.push([k, String(e), t]); }
+            slow = Math.max(slow, performance.now() - t0);
+        }
+        return { bad: bad.slice(0, 3), n: bad.length, slow: Math.round(slow) };
+    }""")
+    ok = res["n"] == 0 and res["slow"] < BUDGET_MS; bad += not ok
+    print(("PASS" if ok else "FAIL"), "500 random documents: no error, nothing unsafe, slowest %d ms" % res["slow"], res["bad"] if res["n"] else "")
     # attachments only through the caller's resolver; never a remote or data: image
     res = page.evaluate("""() => { const f = window.renderMarkdown('![x](https://tracker.example/p.png) ![y](data:image/png;base64,AA) ![z](attachment:' + 'a'.repeat(32) + ')');
                                    const d = document.createElement('div'); d.append(f); return d.querySelectorAll('img').length; }""")

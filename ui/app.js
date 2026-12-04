@@ -9,7 +9,7 @@
   const MIN_PW = 15;
   const S = { tree: null, sel: null, note: null, open: new Set(), preview: false, q: '', nav: false,
               sync: null, syncLabel: '', canPick: false, idle: 300, quick: false, theme: 'dark', vaultCustom: false, vaultLabel: '',
-              set: { auto_sync: true, sync_interval: 60, live_preview: true, toolbar: true, start_note: 'blank', auto_lock: 300 },
+              set: { auto_sync: true, sync_interval: 60, live_preview: true, toolbar: true, daily_note: true, start_note: 'blank', auto_lock: 300 },
               timer: null, dirty: false, view: '', syncing: false, syncTimer: null, lastEdit: 0,
               side: 'tree', tag: '', blobs: new Map() };
 
@@ -293,7 +293,7 @@
     treeBox.addEventListener('drop', (e) => { if (!S.drag || !canDrop(null)) return; e.preventDefault(); treeBox.classList.remove('droproot'); doMove(null); });
     const nb = (label, title, fn) => h('button', { type: 'button', title, onclick: fn }, label);   // the visible word is the accessible name
     const navs = h('div', { class: 'navs', role: 'toolbar', 'aria-label': 'Views' },
-      nb('Today', 'Today’s daily note', openToday), nb('Graph', 'Graph of linked notes', openGraph),
+      S.set.daily_note === false ? null : nb('Today', 'Today’s daily note', openToday), nb('Graph', 'Graph of linked notes', openGraph),
       nb('Tags', 'Browse tags', () => setSide('tags')), nb('Archive', 'Archived notes', () => setSide('archive')), nb('Trash', 'Trash', () => setSide('trash')));
     const side = h('aside', {},
       h('div', { class: 'sidelogo', role: 'img', 'aria-label': 'CtrlAltNotes' }, h('img', { class: 'logo-l', src: 'logo.svg', alt: '' }), h('img', { class: 'logo-d', src: 'logo-dark.svg', alt: '' }), h('img', { class: 'sidemark', src: 'icon.svg', alt: '' })),
@@ -524,7 +524,7 @@
   async function setPref(key, value) {
     await A('set_settings', { [key]: value }); S.set[key] = value;
     if (key === 'live_preview') draw();
-    else if (key === 'toolbar') renderDoc(); else if (key === 'auto_sync') startAutoSync();
+    else if (key === 'toolbar') renderDoc(); else if (key === 'daily_note') draw(); else if (key === 'auto_sync') startAutoSync();
   }
   function toggle(label, desc, key, onSet) {
     const sw = h('button', { type: 'button', class: 'sw', role: 'switch', id: 'set-' + key, 'aria-label': label, 'aria-checked': String(!!S.set[key]) });
@@ -586,6 +586,7 @@
       body.append(h('h3', {}, 'Editor'),
         toggle('Live preview', 'Shows the formatted note next to the Markdown editor and updates it as you type. Off: only the Markdown editor.', 'live_preview'),
         toggle('Formatting toolbar', 'Buttons for bold, italic, underline, headings, lists, tables…', 'toolbar'),
+        toggle('Daily note', 'A “Today” button that opens a note for each day in the “Daily notes” folder. Off: the button is hidden; existing daily notes stay where they are.', 'daily_note'),
         h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, 'When the app opens'), h('small', {}, 'What you see first after unlocking: an empty page, or the note you edited most recently.')),
           (() => {
             const sel = h('select', { id: 'set-start_note', 'aria-label': 'When the app opens' }, ...[['blank', 'Blank page'], ['last', 'Last edited note']].map(([v, l]) => { const o = h('option', { value: v }, l); if (v === S.set.start_note) o.selected = true; return o; }));
@@ -746,8 +747,6 @@
     const title = h('input', { class: 'title', value: n.title, 'aria-label': 'Title', placeholder: 'Untitled', readonly: ro ? '' : null });
     title.addEventListener('input', () => { S.note.title = title.value; queueSave(); });
     const nbar = h('div', { class: 'nbar' },
-      n.trashed ? null : h('button', { type: 'button', class: n.pinned ? 'on' : '', 'aria-pressed': String(!!n.pinned), 'aria-label': n.pinned ? 'Unpin note' : 'Pin note', title: n.pinned ? 'Unpin' : 'Pin to the top of its folder', onclick: () => setFlag(n.id, { pinned: !n.pinned }) }, ICON_PIN()),
-      n.trashed ? null : h('button', { type: 'button', class: n.favorite ? 'on' : '', 'aria-pressed': String(!!n.favorite), 'aria-label': n.favorite ? 'Remove from favourites' : 'Add to favourites', title: 'Favourite', onclick: () => setFlag(n.id, { favorite: !n.favorite }) }, n.favorite ? '★' : '☆'),
       n.archived ? h('span', { class: 'count' }, 'Archived') : null,
       n.locked ? h('span', { class: 'count' }, n.open ? 'Locked note · open for now' : 'Locked note') : null,
       h('span', { class: 'grow' }),

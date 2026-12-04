@@ -50,6 +50,46 @@ The result is stored inside the note's sealed object, so it is encrypted twice. 
 * **ChaCha20-Poly1305** is fast in software on every platform (no AES hardware needed) and misuse-resistant enough with random 96-bit nonces under per-file subkeys.
 * **AAD binding** ties ciphertext to its object id and type, so swapping or renaming files is detected.
 
+## Quantum computers
+
+A large quantum computer would break public-key cryptography (RSA, elliptic curves) with Shor's
+algorithm, and recordings made today could be decrypted then ("harvest now, decrypt later").
+**The vault uses no public-key cryptography**, so this does not apply to notes:
+
+| Part | Algorithm and key size | Best known quantum attack | Security left |
+|---|---|---|---|
+| Notes, folders, versions, attachments | ChaCha20-Poly1305, 256-bit per-file subkey | Grover search on the key | about 128 bits |
+| Per-file subkeys, recovery and security-key KEKs | HKDF-SHA256 from 256-bit keys and salts | Grover search | about 128 bits |
+| Master key, recovery key, security-key secret | 256-bit random | Grover search | about 128 bits |
+| Password | Argon2id, 64 MiB / t=3 / p=4 | Grover gives at most a square-root speed-up on guessing, and is slowed down a lot by the memory-hard, sequential work | about the same as today; a long password stays the protection |
+| Integrity | Poly1305 tag (one-time key per message), SHA-256 | none practical | unchanged |
+
+For comparison, NIST defines its highest post-quantum security level (category 5) as "at least as
+hard as finding a 256-bit AES key", which is the size used here. So **no migration to
+post-quantum algorithms is needed for the vault**.
+
+Public-key cryptography appears only *around* the vault, for authenticity, never for note
+confidentiality:
+
+* **Release signatures and attestations** (Sigstore, ECDSA P-256) and **commit signatures**
+  (SSH Ed25519). A quantum computer could forge these only once it exists; it cannot forge them
+  retroactively. Releases also carry SHA-256 checksums, which stay safe. When GitHub and Sigstore
+  offer ML-DSA (FIPS 204) signatures, releases will use them.
+* **Security-key unlock**: the browser and the key agree on a channel with P-256 ECDH to carry the
+  PRF salt and output (CTAP2 hmac-secret). This is local USB/NFC/Bluetooth traffic, not stored or
+  synced. An attacker would need to record that local traffic now and own a quantum computer
+  later, and would still need the vault files. The 32-byte PRF output itself is symmetric.
+* **Downloads and the website** use TLS. Checked on 2026-12-04: the host that serves release
+  files (`release-assets.githubusercontent.com`) and `ctrlaltnotes.com` (Cloudflare) negotiate the
+  hybrid post-quantum key exchange X25519MLKEM768; `github.com` itself does not yet. Downloads
+  are public files, so this protects only which file you fetched, and the checksums and
+  attestations still prove what you got.
+
+If an algorithm ever has to change, the vault format can carry the change: every file starts
+with `CAN1` and the header has a format version and the KDF parameters, so a new version can
+introduce new algorithms and re-encrypt existing files on unlock (see the
+[roadmap](https://github.com/ctrlaltmg/ctrlaltnotes/blob/main/ROADMAP.md)).
+
 ## Memory hygiene
 
 Keys are held in `Zeroizing` buffers and wiped on lock. See [Known limits](15-known-limits.md) for what is **not** covered (decrypted note text in process memory, no `mlock`).
