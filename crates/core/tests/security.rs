@@ -307,6 +307,7 @@ fn source_has_no_weak_primitives_or_unsafe() {
 // ------------------------------------------------------------------ quick unlock
 #[test]
 fn quick_unlock_roundtrip_and_failure_modes() {
+    let new_pw = fresh_password();
     use ctrlaltnotes_core::quick::QuickMeta;
     let d = tempdir().unwrap();
     let p = d.path().join("v");
@@ -342,8 +343,7 @@ fn quick_unlock_roundtrip_and_failure_modes() {
     assert!(Vault::unlock_quick(&d.path().join("other"), &secret).is_err());
     // password change deletes the slot
     let mut v2 = Vault::unlock(&p, Some(PW), None).unwrap();
-    v2.change_password(PW, "a brand new password 123", None)
-        .unwrap();
+    v2.change_password(PW, &new_pw, None).unwrap();
     assert!(ctrlaltnotes_core::quick::info(&p).unwrap().is_none());
     assert!(Vault::unlock_quick(&p, &secret).is_err());
 }

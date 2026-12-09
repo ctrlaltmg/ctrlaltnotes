@@ -140,17 +140,17 @@ fn stray_cloud_copies_are_ignored() {
 
 #[test]
 fn password_change_propagates_to_other_device() {
+    let new_pw = fresh_password();
     let (d, mut a, b, cloud) = two_devices();
     let n = a.create_note("doc", "x", None).unwrap();
-    a.change_password(PW, "brand new password 99", None)
-        .unwrap();
+    a.change_password(PW, &new_pw, None).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
     drop(b);
     let mut b = Vault::unlock(&d.path().join("b"), Some(PW), None).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     b.lock();
     // the old password still opens B's local header until the new one is staged; the new password must work
-    let b2 = Vault::unlock(&d.path().join("b"), Some("brand new password 99"), None);
+    let b2 = Vault::unlock(&d.path().join("b"), Some(&new_pw), None);
     assert!(
         b2.is_ok(),
         "new password must unlock on device B after sync"
@@ -384,18 +384,17 @@ fn header_with_a_different_master_key_is_never_adopted() {
 /// local sync state: the notes on disk confirm the key instead.
 #[test]
 fn password_change_is_adopted_without_local_state() {
+    let new_pw = fresh_password();
     let (d, mut a, mut b, cloud) = two_devices();
     let n = a.create_note("doc", "x", None).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
-    a.change_password(PW, "brand new password 99", None)
-        .unwrap();
+    a.change_password(PW, &new_pw, None).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     drop(b);
     std::fs::remove_file(d.path().join("b").join("state.can")).unwrap();
-    let b = Vault::unlock(&d.path().join("b"), Some("brand new password 99"), None)
-        .expect("new password works");
+    let b = Vault::unlock(&d.path().join("b"), Some(&new_pw), None).expect("new password works");
     assert_eq!(b.get_note(&n).unwrap().body, "x");
 }
 

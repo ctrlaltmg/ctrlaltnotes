@@ -7,6 +7,14 @@ use std::path::{Path, PathBuf};
 pub const PW: &str = "correct horse battery staple";
 pub const FAST: KdfParams = KDF_MIN;
 
+/// A new, random password for password-change tests (never a fixed value in the code).
+pub fn fresh_password() -> String {
+    format!(
+        "test password {}",
+        hex::encode(ctrlaltnotes_core::crypto::random_bytes::<12>())
+    )
+}
+
 pub fn new_vault(dir: &Path) -> (Vault, String) {
     Vault::create(dir, PW, Some(FAST)).expect("create")
 }
