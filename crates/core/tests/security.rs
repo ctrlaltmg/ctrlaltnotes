@@ -433,3 +433,29 @@ fn password_policy_follows_nist_800_63b() {
     }
     assert!(chk(&"x".repeat(1025)).is_err());
 }
+
+/// RUSTSEC-2026-0650: deeply nested JSON from an untrusted file (a synced `vault.json`, an
+/// imported export, `quick.json`) is refused with an error, never a stack overflow. Run on a
+/// small thread stack so a regression shows up as a crash here, not only in the field.
+#[test]
+fn deeply_nested_json_is_refused_without_stack_overflow() {
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| {
+            for open in ["[", "{\"a\":"] {
+                let deep = open.repeat(60_000 / open.len()); // under the 64 KiB header cap
+                assert!(ctrlaltnotes_core::vault::parse_header(deep.as_bytes()).is_err());
+                let (notes, _) =
+                    ctrlaltnotes_core::import::parse_file("Takeout/Keep/x.json", &deep);
+                assert!(notes.is_empty());
+                let d = tempdir().unwrap();
+                std::fs::write(d.path().join("quick.json"), &deep).unwrap();
+                assert!(ctrlaltnotes_core::quick::info(d.path())
+                    .unwrap_or(None)
+                    .is_none());
+            }
+        })
+        .unwrap()
+        .join()
+        .expect("no stack overflow");
+}

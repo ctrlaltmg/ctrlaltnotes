@@ -5,6 +5,10 @@ order: 18
 ---
 # Changelog
 
+## Unreleased
+
+* Security: `serde_json` 1.0.157 fixes RUSTSEC-2026-0650 (parsing deeply nested JSON from an untrusted file could overflow the stack and crash the app, for example a hostile `vault.json` in the sync folder). RUSTSEC-2026-0649 is fixed in the same release; it does not affect CtrlAltNotes, which never uses `RawValue`. `serde` 1.0.229 was yanked; moved to 1.0.230. New regression test: deeply nested JSON in a header, an import file or `quick.json` is refused on a small stack.
+
 ## 0.1.0-alpha.3 (2026-12-04)
 
 * Settings → Editor → **Daily note**: hides the **Today** button for people who don't use it (on by default; existing daily notes are kept).
