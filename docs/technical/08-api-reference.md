@@ -94,7 +94,7 @@ See [Note features](20-note-features.md). Every `id` / `note` argument must be a
 
 | Command | Arguments | Result |
 |---|---|---|
-| `sync_now` | `auto?` (bool) | report `{pushed,pulled,conflicts,problems,…}`; `auto:true` does not reset the idle timer |
+| `sync_now` | `auto?` (bool) | report `{pushed,pulled,conflicts,errors,rolled_back}` (counts; `rolled_back` = older copies found and repaired, the app warns); `auto:true` does not reset the idle timer |
 | `set_sync` | `kind`; path from native dialog | `{ok}` (desktop) |
 | `clear_sync` | none | `{ok}` |
 

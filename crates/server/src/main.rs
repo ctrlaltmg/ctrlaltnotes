@@ -86,6 +86,8 @@ fn fail(msg: &str) -> ! {
 }
 
 fn main() {
+    // keep decrypted notes out of crash dumps (see crates/service/src/harden.rs)
+    ctrlaltnotes_service::harden_process(true);
     let mut vault = default_vault_dir();
     let mut sync: Option<SyncTarget> = None;
     let mut port = 0u16;

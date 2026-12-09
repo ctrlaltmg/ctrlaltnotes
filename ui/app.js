@@ -1101,6 +1101,8 @@
       }
       setStatus('Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), true);
       if (!silent) toast('Pushed ' + r.pushed + ', pulled ' + r.pulled + (r.conflicts ? ', ' + r.conflicts + ' conflict copy' : '') + (r.errors ? ', ' + r.errors + ' rejected file(s)' : ''));
+      // shown even for automatic syncs: older copies should never appear on their own
+      if (r.rolled_back) showToast(h('div', { class: 'toast', role: 'alert' }, 'The sync folder had older copies of ' + r.rolled_back + (r.rolled_back === 1 ? ' item' : ' items') + ' than this device. The newer copies were kept. If you did not restore a backup, check who can change that folder.'), 12000);
     } catch (e) { if (e.code !== 'locked') { setStatus('Sync failed'); if (!silent) toast(e.message); } }
     finally { S.syncing = false; }
   }

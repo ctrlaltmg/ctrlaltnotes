@@ -96,3 +96,17 @@ test = false
 doc = false
 bench = false
 
+
+[[bin]]
+name = "quick_file"
+path = "fuzz_targets/quick_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zip_export"
+path = "fuzz_targets/zip_export.rs"
+test = false
+doc = false
+bench = false

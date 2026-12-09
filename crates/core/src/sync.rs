@@ -32,6 +32,10 @@ pub struct SyncReport {
     pub errors: Vec<String>,
     /// stray files (e.g. cloud "name (1)" copies)
     pub ignored: Vec<String>,
+    /// ids where one side held a copy OLDER than this device last synced (a cloud provider
+    /// restoring old file versions, a restored backup, or a rollback attack). The newer copy
+    /// was kept and written back; the user is told, because this should not happen by itself.
+    pub rolled_back: Vec<String>,
 }
 
 fn same_content(a: &Obj, b: &Obj) -> bool {
@@ -208,10 +212,12 @@ pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
                 // is a replayed/rolled-back copy (e.g. a cloud provider restoring an old file
                 // version): it must never win, resurrect a deletion or spawn a fake conflict.
                 if base.as_ref().is_some_and(|b| r.hlc < *b) && l.hlc >= *base.as_ref().unwrap() {
+                    rep.rolled_back.push(oid.clone());
                     true
                 } else if base.as_ref().is_some_and(|b| l.hlc < *b)
                     && r.hlc >= *base.as_ref().unwrap()
                 {
+                    rep.rolled_back.push(oid.clone());
                     false
                 } else if both_changed && !same_content(l, r) {
                     if l.deleted != r.deleted {

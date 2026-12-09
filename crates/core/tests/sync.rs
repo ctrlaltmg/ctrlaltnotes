@@ -350,3 +350,95 @@ fn symlinked_remote_objects_dir_is_refused() {
         "wrote through symlink"
     );
 }
+
+/// A newer header that authenticates under the password but carries another master key (a
+/// crafted multi-key wrap) is never adopted: the device keeps its own key and its notes.
+#[test]
+fn header_with_a_different_master_key_is_never_adopted() {
+    let (d, mut a, mut b, cloud) = two_devices();
+    let n = a.create_note("doc", "secret text", None).unwrap();
+    sync_folder(&mut a, &cloud).unwrap();
+    sync_folder(&mut b, &cloud).unwrap();
+    let before = std::fs::read(d.path().join("b").join("vault.json")).unwrap();
+    std::fs::write(
+        cloud.join("vault.json"),
+        b.header_with_other_key_for_test(PW),
+    )
+    .unwrap();
+    sync_folder(&mut b, &cloud).unwrap();
+    assert!(
+        d.path().join("b").join("vault.json.pending").exists(),
+        "newer header is staged"
+    );
+    drop(b);
+    let b = Vault::unlock(&d.path().join("b"), Some(PW), None).expect("own header still opens");
+    assert_eq!(b.get_note(&n).unwrap().body, "secret text");
+    assert_eq!(
+        std::fs::read(d.path().join("b").join("vault.json")).unwrap(),
+        before,
+        "the crafted header must not replace the device's header"
+    );
+}
+
+/// A real password change from another device is still adopted when this device lost its
+/// local sync state: the notes on disk confirm the key instead.
+#[test]
+fn password_change_is_adopted_without_local_state() {
+    let (d, mut a, mut b, cloud) = two_devices();
+    let n = a.create_note("doc", "x", None).unwrap();
+    sync_folder(&mut a, &cloud).unwrap();
+    sync_folder(&mut b, &cloud).unwrap();
+    a.change_password(PW, "brand new password 99", None)
+        .unwrap();
+    sync_folder(&mut a, &cloud).unwrap();
+    sync_folder(&mut b, &cloud).unwrap();
+    drop(b);
+    std::fs::remove_file(d.path().join("b").join("state.can")).unwrap();
+    let b = Vault::unlock(&d.path().join("b"), Some("brand new password 99"), None)
+        .expect("new password works");
+    assert_eq!(b.get_note(&n).unwrap().body, "x");
+}
+
+/// Joining refuses a folder whose header does not open the folder's own notes.
+#[test]
+fn join_refuses_a_header_that_does_not_open_the_notes() {
+    let d = tempdir().unwrap();
+    let cloud = d.path().join("cloud");
+    let (mut a, _) = new_vault(&d.path().join("a"));
+    a.create_note("doc", "x", None).unwrap();
+    sync_folder(&mut a, &cloud).unwrap();
+    std::fs::write(
+        cloud.join("vault.json"),
+        a.header_with_other_key_for_test(PW),
+    )
+    .unwrap();
+    let c = d.path().join("c");
+    assert!(Vault::join(&c, &cloud, PW).is_err());
+    assert!(!c.join("vault.json").exists() && !c.join("state.can").exists());
+}
+
+/// Older copies in the sync folder are reported (so the app can warn) and repaired.
+#[test]
+fn rolled_back_copies_are_reported_and_repaired() {
+    let (_d, mut a, mut b, cloud) = two_devices();
+    let n = a.create_note("doc", "v1", None).unwrap();
+    sync_folder(&mut a, &cloud).unwrap();
+    sync_folder(&mut b, &cloud).unwrap();
+    let file = cloud.join("objects").join(format!("{n}.can"));
+    let old = std::fs::read(&file).unwrap();
+    a.update_note(&n, Some("v2"), None).unwrap();
+    sync_folder(&mut a, &cloud).unwrap();
+    let r = sync_folder(&mut b, &cloud).unwrap();
+    assert!(r.rolled_back.is_empty(), "a normal sync reports nothing");
+    std::fs::write(&file, &old).unwrap();
+    let r = sync_folder(&mut b, &cloud).unwrap();
+    assert_eq!(r.rolled_back, vec![n.clone()]);
+    assert_ne!(
+        std::fs::read(&file).unwrap(),
+        old,
+        "the newer copy was written back"
+    );
+    let r = sync_folder(&mut a, &cloud).unwrap();
+    assert!(r.rolled_back.is_empty());
+    assert_eq!(a.get_note(&n).unwrap().body, "v2");
+}

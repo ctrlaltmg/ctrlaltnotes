@@ -10,6 +10,9 @@
 //! compromised page can never make the backend read or write arbitrary files.
 #![forbid(unsafe_code)]
 
+mod harden;
+pub use harden::harden_process;
+
 use ctrlaltnotes_core::crypto::{b64d, b64d_max, b64e, KdfParams};
 use ctrlaltnotes_core::fsutil::{mkdir_private, read_capped, write_atomic};
 use ctrlaltnotes_core::json::{canonical, vs, JMap};
@@ -966,6 +969,7 @@ impl Service {
                     ("pulled", num(rep.pulled.len() as i64)),
                     ("conflicts", num(rep.conflicts.len() as i64)),
                     ("errors", num(rep.errors.len() as i64)),
+                    ("rolled_back", num(rep.rolled_back.len() as i64)),
                 ]))
             }
             "set_sync" => {

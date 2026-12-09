@@ -18,6 +18,7 @@ This page lists every hardening measure, where it lives and how it is checked. "
 | File paths only from native dialogs opened in Rust, never from the page | `app/src/main.rs`, `crates/service` | Service tests |
 | One IPC entry point; every command validated in the service | `crates/service` | 31 service tests |
 | Keys wiped on lock, idle, window close and quit (`zeroize`); decrypted DOM cleared | `crates/core`, `ui/app.js` | Tests and review |
+| **No core dumps** (macOS, Linux): a crash cannot write decrypted notes to disk. The web host on Linux is also non-dumpable, so other programs of the same user cannot attach a debugger | `crates/service/src/harden.rs`, called first in both `main` functions | Unit test |
 | No dev tools in release builds | Tauri default (no `devtools` feature) | Build config |
 | UI builds every node with `createElement`/`textContent`; no HTML from strings | `ui/*.js` | Review; `md_robustness.py` |
 
@@ -31,6 +32,7 @@ This page lists every hardening measure, where it lives and how it is checked. "
 | `panic = "abort"`, LTO, stripped symbols | `[profile.release]` |
 | Exact compiler version for reproducible builds | `rust-toolchain.toml` |
 | RFC known-answer tests for the cryptography; NIST password policy tests; penetration-test regression tests | `crates/core/tests` |
+| A header from the sync folder is adopted only if it unlocks the same master key (no key substitution through a multi-key wrap); older copies are reported as `rolled_back` | `crates/core/src/vault.rs`, `sync.rs`; tests in `crates/core/tests/sync.rs` |
 
 ## Web host (`ctrlaltnotes-web`)
 
@@ -74,7 +76,7 @@ Loopback only, a random launch token, Host and Origin checks, request size and t
 ## Open items
 
 1. **Independent security audit** before calling the app production-ready (Open Technology Fund Red Team Lab or OSTIF can fund it).
-2. **Fuzzing**: done for the vault header, object files, the seal/open round trip, padding, bundle files, and password and base64 input (`crates/core/fuzz`, CI workflow `fuzz`). Still to add: the quick-unlock file, the ZIP export writer, and the Markdown renderer (covered for now by `tests/md_robustness.py`).
+2. **Fuzzing**: done for the vault header, object files, the seal/open round trip, padding, bundle files, password and base64 input, the security-key file and the ZIP export writer (`crates/core/fuzz`, CI workflow `fuzz`). Still to add: the Markdown renderer (covered for now by the 500 random documents in `tests/md_robustness.py`).
 3. **Release integrity**:
    * build in CI only;
    * code signing (Apple Developer ID and notarization, Windows Authenticode);

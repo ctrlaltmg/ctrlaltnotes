@@ -100,7 +100,7 @@ pub fn info(root: &Path) -> Result<Option<QuickMeta>> {
     Ok(parse(&raw).ok().map(|(m, _, _)| m))
 }
 
-fn parse(raw: &[u8]) -> Result<(QuickMeta, String, Vec<u8>)> {
+pub(crate) fn parse(raw: &[u8]) -> Result<(QuickMeta, String, Vec<u8>)> {
     let v: Value = serde_json::from_slice(raw).map_err(|_| bad())?;
     let m = v.as_object().ok_or_else(bad)?;
     if get_i64(m, "version") != Some(1) {

@@ -42,6 +42,9 @@ Every object carries a hybrid logical clock `hlc = (wall_ms, counter, device)`.
 * A symlinked `objects/` directory is refused.
 * A remote `vault.json` from a different vault is refused ("foreign vault").
 * A newer remote header is staged as `vault.json.pending` only if it is plausible: same vault id, revision at most +1000, KDF cost no higher than `max(local, default)`. Otherwise sync repairs the remote from the local header.
+* At the next unlock a staged header is adopted only if it authenticates under the user's password or recovery key **and** unwraps the same master key as before: the key must open the device's `state.can` (never synced) or one of its local notes. A header that authenticates but carries another key (a crafted multi-key wrap) is ignored, and the device keeps its own header.
+* Joining checks that the folder's notes open with the key its header gives; otherwise nothing is set up.
+* When a side holds a copy **older than the last sync** (step 6 above), the report lists it as `rolled_back` and the app shows a warning: this happens when a cloud provider restores old file versions, after restoring a backup, or in a rollback attack. The newer copy is kept and written back.
 * The bytes verified are the bytes copied.
 
 ## Password change propagation

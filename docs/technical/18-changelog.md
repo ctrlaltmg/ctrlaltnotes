@@ -7,7 +7,12 @@ order: 18
 
 ## Unreleased
 
+* Security: a newer vault header from the sync folder is adopted only if it unlocks the **same master key** the device already uses (checked against the device's own `state.can`, or its notes). A header that passes the password check but carries another key, as a crafted multi-key wrap would, is ignored. Joining a folder also checks that its notes open with its header.
+* Security: sync now reports copies that are **older than this device last synced** (a cloud provider restoring old file versions, a restored backup, or a rollback attack). The newer copies are kept as before, and the app now shows a warning.
+* Security: the desktop app and the web host turn off **core dumps** at start on macOS and Linux, so a crash cannot write decrypted notes to disk. On Linux the web host also blocks other programs of the same user from reading its memory with a debugger.
+* Fuzzing: two new targets, the security-key file (`quick_file`) and the ZIP export writer (`zip_export`), now 12.
 * Security: `serde_json` 1.0.157 fixes RUSTSEC-2026-0650 (parsing deeply nested JSON from an untrusted file could overflow the stack and crash the app, for example a hostile `vault.json` in the sync folder). RUSTSEC-2026-0649 is fixed in the same release; it does not affect CtrlAltNotes, which never uses `RawValue`. `serde` 1.0.229 was yanked; moved to 1.0.230. New regression test: deeply nested JSON in a header, an import file or `quick.json` is refused on a small stack.
+* Dependencies: Tauri 2.13 and the newer GTK and WebKitGTK bindings it uses on Linux. This drops `glib` 0.18 (RUSTSEC-2024-0429, unsound) and the unmaintained `proc-macro-error`, so the release gate allows 4 advisory warnings instead of 6.
 
 ## 0.1.0-alpha.3 (2026-12-04)
 
