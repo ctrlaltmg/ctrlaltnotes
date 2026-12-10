@@ -4,7 +4,11 @@
 use ctrlaltnotes_core::{KdfParams, Vault, KDF_MIN};
 use std::path::{Path, PathBuf};
 
-pub const PW: &str = "correct horse battery staple";
+/// The vault password for tests: random for each test run, the same for every call within it.
+pub fn pw() -> &'static str {
+    static PW: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PW.get_or_init(fresh_password)
+}
 pub const FAST: KdfParams = KDF_MIN;
 
 /// A new, random password for password-change tests (never a fixed value in the code).
@@ -16,7 +20,7 @@ pub fn fresh_password() -> String {
 }
 
 pub fn new_vault(dir: &Path) -> (Vault, String) {
-    Vault::create(dir, PW, Some(FAST)).expect("create")
+    Vault::create(dir, pw(), Some(FAST)).expect("create")
 }
 
 pub fn objects(dir: &Path) -> Vec<PathBuf> {

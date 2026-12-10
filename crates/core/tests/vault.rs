@@ -18,7 +18,7 @@ fn create_unlock_roundtrip() {
     v.lock();
     assert!(!v.is_unlocked());
     assert!(rec.len() > 40);
-    let v2 = Vault::unlock(&p, Some(PW), None).unwrap();
+    let v2 = Vault::unlock(&p, Some(pw()), None).unwrap();
     let note = v2.get_note(&n).unwrap();
     assert_eq!(note.title, "Plan");
     assert_eq!(note.body, "# Hello 🔐\nbody");
@@ -69,7 +69,7 @@ fn cannot_create_twice() {
     let d = tempdir().unwrap();
     let p = d.path().join("v");
     new_vault(&p);
-    assert!(Vault::create(&p, PW, Some(FAST)).is_err());
+    assert!(Vault::create(&p, pw(), Some(FAST)).is_err());
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn change_password_rewraps_without_reencrypting() {
     assert!(v
         .change_password("wrong wrong wrong", "new password 1234", None)
         .is_err());
-    v.change_password(PW, "new password 1234", None).unwrap();
+    v.change_password(pw(), "new password 1234", None).unwrap();
     let new_rec = v.new_recovery_key().unwrap().to_string();
     assert_ne!(new_rec, old_rec);
     let after: Vec<Vec<u8>> = objects(&p)
@@ -158,7 +158,7 @@ fn change_password_rewraps_without_reencrypting() {
         "objects must not be touched (O(1) password change)"
     );
     v.lock();
-    assert!(Vault::unlock(&p, Some(PW), None).is_err());
+    assert!(Vault::unlock(&p, Some(pw()), None).is_err());
     assert!(
         Vault::unlock(&p, None, Some(&old_rec)).is_err(),
         "old recovery key must die"

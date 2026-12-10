@@ -10,7 +10,7 @@ fn two_devices() -> (tempfile::TempDir, Vault, Vault, std::path::PathBuf) {
     let cloud = d.path().join("cloud");
     let (mut a, _) = new_vault(&d.path().join("a"));
     sync_folder(&mut a, &cloud).unwrap();
-    let mut b = Vault::join(&d.path().join("b"), &cloud, PW).unwrap();
+    let mut b = Vault::join(&d.path().join("b"), &cloud, pw()).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     (d, a, b, cloud)
 }
@@ -143,10 +143,10 @@ fn password_change_propagates_to_other_device() {
     let new_pw = fresh_password();
     let (d, mut a, b, cloud) = two_devices();
     let n = a.create_note("doc", "x", None).unwrap();
-    a.change_password(PW, &new_pw, None).unwrap();
+    a.change_password(pw(), &new_pw, None).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
     drop(b);
-    let mut b = Vault::unlock(&d.path().join("b"), Some(PW), None).unwrap();
+    let mut b = Vault::unlock(&d.path().join("b"), Some(pw()), None).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     b.lock();
     // the old password still opens B's local header until the new one is staged; the new password must work
@@ -167,7 +167,7 @@ fn bundle_roundtrip_and_tamper_detection() {
     let (mut a, _) = new_vault(&d.path().join("a"));
     let n = a.create_note("doc", "bundle body", None).unwrap();
     sync_bundle(&mut a, &bundle).unwrap();
-    let mut b = join_from_bundle(&d.path().join("b"), &bundle, PW).unwrap();
+    let mut b = join_from_bundle(&d.path().join("b"), &bundle, pw()).unwrap();
     assert_eq!(b.get_note(&n).unwrap().body, "bundle body");
     b.update_note(&n, Some("changed"), None).unwrap();
     sync_bundle(&mut b, &bundle).unwrap();
@@ -198,7 +198,7 @@ fn bundle_hostile_inputs_do_not_panic() {
         let junk: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
         std::fs::write(&bundle, &junk).unwrap();
         assert!(sync_bundle(&mut a, &bundle).is_err());
-        assert!(join_from_bundle(&d.path().join(format!("j{len}")), &bundle, PW).is_err());
+        assert!(join_from_bundle(&d.path().join(format!("j{len}")), &bundle, pw()).is_err());
     }
     // magic + absurd object count
     let mut v = b"CANB".to_vec();
@@ -278,7 +278,7 @@ fn hostile_remote_header_is_never_staged() {
         "implausible header was staged"
     );
     // unlock still works instantly and the remote header was repaired
-    assert!(Vault::unlock(&d.path().join("a"), Some(PW), None).is_ok());
+    assert!(Vault::unlock(&d.path().join("a"), Some(pw()), None).is_ok());
     assert_eq!(
         std::fs::read_to_string(cloud.join("vault.json")).unwrap(),
         good
@@ -362,7 +362,7 @@ fn header_with_a_different_master_key_is_never_adopted() {
     let before = std::fs::read(d.path().join("b").join("vault.json")).unwrap();
     std::fs::write(
         cloud.join("vault.json"),
-        b.header_with_other_key_for_test(PW),
+        b.header_with_other_key_for_test(pw()),
     )
     .unwrap();
     sync_folder(&mut b, &cloud).unwrap();
@@ -371,7 +371,7 @@ fn header_with_a_different_master_key_is_never_adopted() {
         "newer header is staged"
     );
     drop(b);
-    let b = Vault::unlock(&d.path().join("b"), Some(PW), None).expect("own header still opens");
+    let b = Vault::unlock(&d.path().join("b"), Some(pw()), None).expect("own header still opens");
     assert_eq!(b.get_note(&n).unwrap().body, "secret text");
     assert_eq!(
         std::fs::read(d.path().join("b").join("vault.json")).unwrap(),
@@ -389,7 +389,7 @@ fn password_change_is_adopted_without_local_state() {
     let n = a.create_note("doc", "x", None).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
-    a.change_password(PW, &new_pw, None).unwrap();
+    a.change_password(pw(), &new_pw, None).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     drop(b);
@@ -408,11 +408,11 @@ fn join_refuses_a_header_that_does_not_open_the_notes() {
     sync_folder(&mut a, &cloud).unwrap();
     std::fs::write(
         cloud.join("vault.json"),
-        a.header_with_other_key_for_test(PW),
+        a.header_with_other_key_for_test(pw()),
     )
     .unwrap();
     let c = d.path().join("c");
-    assert!(Vault::join(&c, &cloud, PW).is_err());
+    assert!(Vault::join(&c, &cloud, pw()).is_err());
     assert!(!c.join("vault.json").exists() && !c.join("state.can").exists());
 }
 

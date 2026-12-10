@@ -60,12 +60,12 @@ fn flags_survive_reopen_and_sync() {
     a.set_note_flags(&n, Some(true), Some(true), Some(false))
         .unwrap();
     sync_folder(&mut a, &cloud).unwrap();
-    let mut b = Vault::join(&d.path().join("b"), &cloud, PW).unwrap();
+    let mut b = Vault::join(&d.path().join("b"), &cloud, pw()).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     let got = b.get_note(&n).unwrap();
     assert!(got.pinned && got.favorite && !got.archived);
     drop(a);
-    let a = Vault::unlock(&d.path().join("a"), Some(PW), None).unwrap();
+    let a = Vault::unlock(&d.path().join("a"), Some(pw()), None).unwrap();
     assert!(a.get_note(&n).unwrap().pinned);
 }
 
@@ -198,7 +198,7 @@ fn history_syncs_to_other_devices() {
     let n = a.create_note("N", "old words", None).unwrap();
     a.update_note(&n, Some("new words"), None).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
-    let mut b = Vault::join(&d.path().join("b"), &cloud, PW).unwrap();
+    let mut b = Vault::join(&d.path().join("b"), &cloud, pw()).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     let r = b.list_revisions(&n).unwrap();
     assert_eq!(b.get_revision(&r[0].id).unwrap().1, "old words");
@@ -301,7 +301,7 @@ fn attachments_sync_and_go_with_their_note() {
     let n = a.create_note("N", "", None).unwrap();
     let att = a.add_attachment(&n, "pic", &png_with_text()).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
-    let mut b = Vault::join(&d.path().join("b"), &cloud, PW).unwrap();
+    let mut b = Vault::join(&d.path().join("b"), &cloud, pw()).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     assert_eq!(b.list_attachments(&n).unwrap().len(), 1);
     assert_eq!(b.list_tree().unwrap().notes.len(), 1);
@@ -347,7 +347,7 @@ fn a_locked_note_is_unreadable_until_its_password_is_given() {
     let dir = d.path().join("v");
     assert!(!disk_contains(&dir, b"secret") && !disk_contains(&dir, b"changed while"));
     // the vault password alone is not enough
-    let mut v = Vault::unlock(&dir, Some(PW), None).unwrap();
+    let mut v = Vault::unlock(&dir, Some(pw()), None).unwrap();
     assert!(v.get_note(&n).unwrap().body.is_empty());
     let exported = v.export_entries(None).unwrap();
     let text = String::from_utf8_lossy(&exported.iter().find(|e| e.0.ends_with(".md")).unwrap().1)
@@ -385,7 +385,7 @@ fn locked_notes_stay_locked_in_sync_and_conflict_copies() {
     let n = a.create_note("N", "base", None).unwrap();
     a.lock_note(&n, NOTE_PW).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
-    let mut b = Vault::join(&d.path().join("b"), &cloud, PW).unwrap();
+    let mut b = Vault::join(&d.path().join("b"), &cloud, pw()).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     a.open_locked_note(&n, NOTE_PW).unwrap();
     b.open_locked_note(&n, NOTE_PW).unwrap();
@@ -409,7 +409,7 @@ fn a_pin_on_one_device_and_an_edit_on_another_make_no_conflict_copy() {
     let (mut a, _) = new_vault(&d.path().join("a"));
     let n = a.create_note("N", "base", None).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
-    let mut b = Vault::join(&d.path().join("b"), &cloud, PW).unwrap();
+    let mut b = Vault::join(&d.path().join("b"), &cloud, pw()).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     // the pin happens AFTER the edit, so the pinned side has the newer clock
     b.update_note(&n, Some("edited"), None).unwrap();
@@ -434,7 +434,7 @@ fn a_move_on_one_device_and_an_edit_on_another_are_both_kept() {
     let f = a.create_folder("F", None).unwrap();
     let n = a.create_note("N", "base", None).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
-    let mut b = Vault::join(&d.path().join("b"), &cloud, PW).unwrap();
+    let mut b = Vault::join(&d.path().join("b"), &cloud, pw()).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     a.update_note(&n, Some("edited on a"), None).unwrap();
     b.move_item(&n, Some(&f)).unwrap();
@@ -460,7 +460,7 @@ fn two_edits_of_the_text_still_keep_both_versions() {
     let (mut a, _) = new_vault(&d.path().join("a"));
     let n = a.create_note("N", "base", None).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
-    let mut b = Vault::join(&d.path().join("b"), &cloud, PW).unwrap();
+    let mut b = Vault::join(&d.path().join("b"), &cloud, pw()).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     a.update_note(&n, Some("from a"), None).unwrap();
     a.set_note_flags(&n, None, Some(true), None).unwrap();
