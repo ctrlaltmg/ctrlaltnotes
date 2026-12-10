@@ -135,6 +135,7 @@ fn input_validation() {
 
 #[test]
 fn change_password_rewraps_without_reencrypting() {
+    let new_pw = fresh_password();
     let d = tempdir().unwrap();
     let p = d.path().join("v");
     let (mut v, old_rec) = new_vault(&p);
@@ -144,9 +145,9 @@ fn change_password_rewraps_without_reencrypting() {
         .map(|f| std::fs::read(f).unwrap())
         .collect();
     assert!(v
-        .change_password("wrong wrong wrong", "new password 1234", None)
+        .change_password(&fresh_password(), &new_pw, None) // a different random password: wrong
         .is_err());
-    v.change_password(pw(), "new password 1234", None).unwrap();
+    v.change_password(pw(), &new_pw, None).unwrap();
     let new_rec = v.new_recovery_key().unwrap().to_string();
     assert_ne!(new_rec, old_rec);
     let after: Vec<Vec<u8>> = objects(&p)
@@ -163,7 +164,7 @@ fn change_password_rewraps_without_reencrypting() {
         Vault::unlock(&p, None, Some(&old_rec)).is_err(),
         "old recovery key must die"
     );
-    let v2 = Vault::unlock(&p, Some("new password 1234"), None).unwrap();
+    let v2 = Vault::unlock(&p, Some(&new_pw), None).unwrap();
     assert_eq!(v2.get_note(&n).unwrap().body, "secret");
     assert!(Vault::unlock(&p, None, Some(&new_rec)).is_ok());
 }
