@@ -17,7 +17,9 @@
 use crate::crypto::{is_obj_name, MAX_FILE_BYTES};
 use crate::error::{Result, VaultError};
 use crate::fsutil::{mkdir_private, read_capped, write_atomic};
-use crate::vault::{header_bytes, now_ms, parse_header, pending_acceptable, Obj, Vault};
+use crate::vault::{
+    body_eq, fp, header_bytes, now_ms, parse_header, pending_acceptable, text_fp, Obj, Vault,
+};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::Path;
@@ -43,7 +45,7 @@ fn same_content(a: &Obj, b: &Obj) -> bool {
         && a.parent == b.parent
         && a.title == b.title
         && a.name == b.name
-        && a.body == b.body
+        && body_eq(a, b)
         && a.deleted == b.deleted
         && a.pinned == b.pinned
         && a.favorite == b.favorite
@@ -51,28 +53,6 @@ fn same_content(a: &Obj, b: &Obj) -> bool {
         && a.trashed == b.trashed
         && a.locked == b.locked
         && a.mime == b.mime
-}
-
-fn fp(parts: &[&str]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut h = Sha256::new();
-    for p in parts {
-        h.update((p.len() as u64).to_be_bytes());
-        h.update(p.as_bytes());
-    }
-    hex::encode(&h.finalize()[..6])
-}
-
-/// The text of an object (title, body, name, lock, type).
-fn text_fp(o: &Obj) -> String {
-    let opt = |x: &Option<String>| x.clone().unwrap_or_default();
-    fp(&[
-        &opt(&o.title),
-        &opt(&o.body),
-        &opt(&o.name),
-        &opt(&o.locked),
-        &opt(&o.mime),
-    ])
 }
 
 /// Where it is and its flags (folder, pinned, favourite, archived, trash).
@@ -110,7 +90,7 @@ fn merge_obj(text: &Obj, meta: &Obj) -> Obj {
 /// Did the text itself differ? (Only then is a conflict copy worth keeping: a pin, archive or
 /// trash on one device and an edit on another must not spawn copies.)
 fn text_differs(a: &Obj, b: &Obj) -> bool {
-    a.title != b.title || a.body != b.body || a.locked != b.locked
+    a.title != b.title || !body_eq(a, b) || a.locked != b.locked
 }
 
 pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {

@@ -318,6 +318,68 @@ pub struct Obj {
     pub locked: Option<String>,
     /// Files: detected media type.
     pub mime: Option<String>,
+    /// Saved versions and attachments are kept on disk, not in memory: `body` is then `None`
+    /// and this holds what the rest of the code needs without reading the file again.
+    pub(crate) stub: Option<Stub>,
+}
+
+/// What is kept in memory of a saved version or attachment whose content stays on disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Stub {
+    /// `text_fp` of the full object, so sync compares and merges exactly as with the body.
+    pub text_fp: String,
+    /// Characters of a saved version; bytes of an attachment.
+    pub size: usize,
+}
+
+pub(crate) fn fp(parts: &[&str]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for p in parts {
+        h.update((p.len() as u64).to_be_bytes());
+        h.update(p.as_bytes());
+    }
+    hex::encode(&h.finalize()[..6])
+}
+
+/// Fingerprint of the text of an object (title, body, name, lock, type), used by sync.
+pub(crate) fn text_fp(o: &Obj) -> String {
+    if let Some(s) = &o.stub {
+        return s.text_fp.clone();
+    }
+    let opt = |x: &Option<String>| x.clone().unwrap_or_default();
+    fp(&[
+        &opt(&o.title),
+        &opt(&o.body),
+        &opt(&o.name),
+        &opt(&o.locked),
+        &opt(&o.mime),
+    ])
+}
+
+/// Same body? Works when either side is a stub (compares the fingerprints instead).
+pub(crate) fn body_eq(a: &Obj, b: &Obj) -> bool {
+    if a.stub.is_none() && b.stub.is_none() {
+        a.body == b.body
+    } else {
+        text_fp(a) == text_fp(b)
+    }
+}
+
+/// Keep a saved version's or attachment's content on disk only.
+pub(crate) fn stub_out(o: &mut Obj) {
+    if (o.kind == "rev" || o.kind == "file") && !o.deleted && o.stub.is_none() {
+        if let Some(b) = &o.body {
+            let size = if o.kind == "rev" {
+                b.chars().count()
+            } else {
+                b.len() * 3 / 4
+            };
+            let text_fp = text_fp(o);
+            o.body = None;
+            o.stub = Some(Stub { text_fp, size });
+        }
+    }
 }
 
 impl Obj {
@@ -478,6 +540,7 @@ impl Obj {
             trashed,
             locked,
             mime,
+            stub: None,
         })
     }
 
@@ -516,6 +579,7 @@ impl Obj {
             trashed: 0,
             locked: None,
             mime: None,
+            stub: None,
         }
     }
 
@@ -958,7 +1022,8 @@ impl Vault {
                     continue;
                 }
                 match self.read_object_file(&dir.join(&n)) {
-                    Ok(o) => {
+                    Ok(mut o) => {
+                        stub_out(&mut o);
                         self.objs.insert(o.id.clone(), o);
                     }
                     Err(_) => bad.push(n),
@@ -1005,13 +1070,50 @@ impl Vault {
         self.put(o)
     }
 
+    /// Bytes of text and attachment data held in memory (tests check versions and attachments
+    /// stay on disk).
+    #[doc(hidden)]
+    pub fn content_bytes_in_memory(&self) -> usize {
+        self.objs
+            .values()
+            .map(|o| o.body.as_ref().map_or(0, |b| b.len()))
+            .sum()
+    }
+
+    /// The whole object, reading a saved version's or attachment's content from disk when only
+    /// its stub is in memory. The file is authenticated again and must still be the object that
+    /// was loaded (same id, kind and clock), so a file swapped on disk since is refused.
+    pub(crate) fn full(&self, oid: &str) -> Result<Obj> {
+        let o = self
+            .objs
+            .get(oid)
+            .ok_or_else(|| VaultError::other("not found"))?;
+        if o.stub.is_none() {
+            return Ok(o.clone());
+        }
+        let f = self.read_object_file(&self.objects_dir().join(format!("{oid}.can")))?;
+        if f.kind != o.kind || f.hlc != o.hlc || f.deleted || text_fp(&f) != text_fp(o) {
+            return Err(corrupt());
+        }
+        Ok(f)
+    }
+
     fn put(&mut self, mut o: Obj) -> Result<Obj> {
         let key = self.key()?; // refuse (error) when locked, before touching any state
+        if o.deleted {
+            o.stub = None;
+        } else if o.stub.is_some() {
+            // only the place or flags changed: write the content that is on disk
+            o.body = self.full(&o.id)?.body;
+            o.stub = None;
+        }
         o.hlc = self.tick();
         o.modified = o.hlc.0;
         let sealed = crypto::seal(&key[..], o.typ(), &o.id, &o.to_value())?;
         self.store_raw(&o.id, &sealed)?;
-        self.objs.insert(o.id.clone(), o.clone());
+        let mut kept = o.clone();
+        stub_out(&mut kept);
+        self.objs.insert(o.id.clone(), kept);
         self.save_state()?;
         Ok(o)
     }
@@ -1194,6 +1296,9 @@ impl Vault {
                 None => continue,
             };
             t.deleted = true;
+            if t.stub.take().is_some() {
+                t.body = Some(String::new());
+            }
             // wipe every content field; only the id, kind, parent and clock remain
             for f in [&mut t.body, &mut t.title, &mut t.name, &mut t.mime] {
                 if f.is_some() {
@@ -1440,7 +1545,8 @@ impl Vault {
                 a.mime.as_deref().unwrap_or(""),
             );
             let fname = format!("{}{ext}", safe_name(&stem, &ext, None, &mut inner));
-            let data = crypto::b64d_max(a.body.as_deref().unwrap_or(""), MAX_FILE_DATA_CHARS)?;
+            let full = self.full(&a.id)?;
+            let data = crypto::b64d_max(full.body.as_deref().unwrap_or(""), MAX_FILE_DATA_CHARS)?;
             body = body.replace(
                 &format!("attachment:{}", a.id),
                 &format!("{}/{}", url_path(&folder), url_path(&fname)),

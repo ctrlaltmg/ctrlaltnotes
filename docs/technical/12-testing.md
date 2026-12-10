@@ -8,6 +8,7 @@ order: 12
 | Suite | Where | What it proves |
 |---|---|---|
 | Core unit + integration | `crates/core/tests/` (`vault`, `sync`, `security`, `kat`, `features`) | Format, sync convergence, password policy, quick-unlock binding, RFC known answers; pin/favourite/archive, trash, history, attachments (metadata removal), note lock (never on disk or in search), tags, links, graph, import, and the sync field merge |
+| Versions and attachments on demand | `crates/core/tests/lazy.rs` | After unlock, attachment data and old versions are not in memory; they open, restore, export, move, trash, delete and sync exactly as before; a file swapped on disk after unlock is refused |
 | Vaults from every release | `crates/core/tests/old_vaults.rs`, `crates/core/tests/fixtures/vaults/` | A sample vault written by each released version's own code (built from its tag: folders, Unicode notes, saved versions, an attachment, pinned/favourite/archived/trashed and locked notes) opens with today's code by password and by recovery key, every item reads back exactly, and it can be edited and reopened. A folder is added for every release and never regenerated |
 | Service | `crates/service/tests/service.rs` | Command validation, throttling (including note passwords), settings, quick unlock, export, locked-state refusals, every new command |
 | Server | `crates/server/tests/http.rs` | 17 raw-socket tests: headers, token, Host/Origin, smuggling, limits, slowloris, IPv6 bind |

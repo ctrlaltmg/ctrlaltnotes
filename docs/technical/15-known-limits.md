@@ -18,7 +18,7 @@ order: 15
 
 * **Only partial rollback detection.** A device that has synced an item before refuses an older copy of it and warns. A **new** device joining the folder, or a device whose `state.can` was lost, has no record to compare with, so whoever controls the folder can show it an older, internally consistent copy of everything. Detecting that needs a trusted counter outside the folder.
 * **A password change does not rotate the master key.** Someone holding an old `vault.json` plus the old password (or the recovery key) can still open the vault. After a leak, create a new vault and move the notes.
-* **Plaintext may remain in process memory** after lock (no `mlock`, ordinary Rust strings). Core dumps are turned off on macOS and Linux; on Windows a crash report can still include memory.
+* **Plaintext may remain in process memory** after lock (no `mlock`, ordinary Rust strings). Saved versions and attachments are not kept in memory after unlock: they are decrypted from disk each time one is opened, and dropped afterwards. Core dumps are turned off on macOS and Linux; on Windows a crash report can still include memory.
 * A corrupt or hostile file in the sync folder is **reported and skipped**; sync repairs the header only when the garbage is newer and implausible.
 * The web launch token is the only credential once unlocked. Windows exclusive port binding is not used.
 * Losing `state.can` causes spurious conflict copies on the next sync (nothing is lost).
