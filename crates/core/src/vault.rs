@@ -602,6 +602,16 @@ fn clean_name(name: &str, what: &str) -> Result<String> {
     })
 }
 
+/// Authenticate + decrypt + validate object bytes whose file name stem is `stem`.
+pub(crate) fn parse_with_key(key: &[u8], stem: &str, data: &[u8]) -> Result<Obj> {
+    let (typ, oid, val) = crypto::open_sealed(key, data)?;
+    // anti file-swap / rename: the id inside the AEAD-protected header must match the name
+    if typ == TYPE_STATE || stem != oid {
+        return Err(corrupt());
+    }
+    Obj::from_value(&val, typ, &oid)
+}
+
 // ---------------------------------------------------------------- device-local sync state
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SyncState {
@@ -1032,13 +1042,7 @@ impl Vault {
     /// Authenticate + decrypt + validate already-loaded object bytes whose file name stem is
     /// `stem`. Sync uses this so the bytes it verifies are exactly the bytes it later copies.
     pub fn parse_object_bytes(&self, stem: &str, data: &[u8]) -> Result<Obj> {
-        let key = self.key()?;
-        let (typ, oid, val) = crypto::open_sealed(&key[..], data)?;
-        // anti file-swap / rename: the id inside the AEAD-protected header must match the name
-        if typ == TYPE_STATE || stem != oid {
-            return Err(corrupt());
-        }
-        Obj::from_value(&val, typ, &oid)
+        parse_with_key(&self.key()?[..], stem, data)
     }
 
     /// (Re)load all objects from disk. Returns the names of unreadable files.

@@ -125,8 +125,8 @@ pub mod fuzzing {
     }
 }
 
-pub use bundle::{join_from_bundle, sync_bundle};
+pub use bundle::{bundle_plan, join_from_bundle, sync_bundle, BundleSync};
 pub use crypto::{KdfParams, KDF_DEFAULT, KDF_MIN};
 pub use error::{Result, VaultError};
-pub use sync::{sync_folder, SyncReport};
+pub use sync::{apply_sync, plan_sync, scan_remote, sync_folder, RemoteScan, SyncPlan, SyncReport};
 pub use vault::{FolderNode, NoteData, NoteEntry, Obj, Tree, Vault};

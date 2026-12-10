@@ -18,11 +18,13 @@ use crate::crypto::{is_obj_name, MAX_FILE_BYTES};
 use crate::error::{Result, VaultError};
 use crate::fsutil::{mkdir_private, read_capped, write_atomic};
 use crate::vault::{
-    body_eq, fp, header_bytes, now_ms, parse_header, pending_acceptable, text_fp, Obj, Vault,
+    body_eq, fp, header_bytes, now_ms, parse_header, parse_with_key, pending_acceptable, text_fp,
+    Obj, Vault,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SyncReport {
@@ -102,8 +104,146 @@ pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
 /// `cache`: skip files unchanged since the last sync with this folder. Off for a bundle,
 /// whose files are unpacked fresh each time; it then leaves the folder's cache as it is.
 pub(crate) fn sync_dir(vault: &mut Vault, remote_dir: &Path, cache: bool) -> Result<SyncReport> {
+    let plan = plan_sync(vault, remote_dir, cache)?;
+    let scan = scan_remote(plan)?;
+    apply_sync(vault, scan)
+}
+
+/// What reading the sync folder needs from the vault, copied out of it so the slow part of a
+/// sync (listing, reading and authenticating every changed file) can run without the vault,
+/// and so without the app's lock. Holds a copy of the master key, wiped on drop.
+pub struct SyncPlan {
+    key: Zeroizing<[u8; 32]>,
+    vault_id: String,
+    remote_dir: PathBuf,
+    cache: bool,
+    full: bool,
+    seen: BTreeMap<String, (i64, i64, i64, i64)>,
+    local_hlc: HashMap<String, (i64, i64)>,
+}
+
+/// The sync folder as read in the first phase: every changed file, authenticated.
+pub struct RemoteScan {
+    plan: SyncPlan,
+    /// (size, mtime ns) of every remote file, taken BEFORE it was read
+    stats: HashMap<String, (i64, i64)>,
+    /// files not read: unchanged since the last sync (with the clock they held)
+    unchanged: HashMap<String, (i64, i64)>,
+    /// the exact verified bytes: no re-read later, no TOCTOU
+    remote_objs: BTreeMap<String, (Obj, Vec<u8>)>,
+    blocked: HashSet<String>,
+    errors: Vec<String>,
+    ignored: Vec<String>,
+}
+
+/// Phase 1 (with the vault, quick): copy out what the read phase needs.
+pub fn plan_sync(vault: &Vault, remote_dir: &Path, cache: bool) -> Result<SyncPlan> {
+    let key = vault.key()?;
+    let dir_key = remote_dir.to_string_lossy();
+    let full = !cache
+        || vault.state.seen_dir != dir_key
+        || now_ms() - vault.state.full_check > FULL_CHECK_MS;
+    Ok(SyncPlan {
+        key,
+        vault_id: vault.header.vault_id.clone(),
+        remote_dir: remote_dir.to_path_buf(),
+        cache,
+        full,
+        seen: if full {
+            BTreeMap::new()
+        } else {
+            vault.state.seen.clone()
+        },
+        local_hlc: vault
+            .objs
+            .iter()
+            .map(|(k, o)| (k.clone(), (o.hlc.0, o.hlc.1)))
+            .collect(),
+    })
+}
+
+/// Phase 2 (without the vault, slow): read and authenticate every changed remote file.
+/// Writes nothing.
+pub fn scan_remote(plan: SyncPlan) -> Result<RemoteScan> {
+    let robj = plan.remote_dir.join("objects");
+    if fs::symlink_metadata(&robj).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(VaultError::other(
+            "remote objects folder is not a plain directory",
+        ));
+    }
+    let mut scan = RemoteScan {
+        plan,
+        stats: HashMap::new(),
+        unchanged: HashMap::new(),
+        remote_objs: BTreeMap::new(),
+        blocked: HashSet::new(),
+        errors: Vec::new(),
+        ignored: Vec::new(),
+    };
+    let mut names: Vec<String> = match fs::read_dir(&robj) {
+        Ok(rd) => rd
+            .filter_map(|e| e.ok())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e.into()),
+    };
+    names.sort();
+    for name in names {
+        if !is_obj_name(&name) {
+            scan.ignored.push(name);
+            continue;
+        }
+        let p = robj.join(&name);
+        let stem = name[..32].to_string();
+        if let Some(st) = file_stat(&p) {
+            scan.stats.insert(stem.clone(), st);
+            if let Some(&(sz, mt, w, c)) = scan.plan.seen.get(&stem) {
+                if (sz, mt) == st && scan.plan.local_hlc.get(&stem) == Some(&(w, c)) {
+                    scan.unchanged.insert(stem, (w, c));
+                    continue;
+                }
+            }
+        }
+        match read_capped(&p, MAX_FILE_BYTES)
+            .and_then(|bytes| Ok((parse_with_key(&scan.plan.key[..], &stem, &bytes)?, bytes)))
+        {
+            Ok((o, bytes)) => {
+                scan.remote_objs.insert(o.id.clone(), (o, bytes));
+            }
+            Err(_) => {
+                scan.errors.push(name);
+                scan.blocked.insert(stem);
+            }
+        }
+    }
+    Ok(scan)
+}
+
+/// Phase 3 (with the vault): merge what was read into the vault and write the results to
+/// both sides. Local changes made since phase 1 are taken into account: an object edited in
+/// between is compared with the remote copy as usual (one that was skipped as unchanged is
+/// then simply newer here and is written out).
+pub fn apply_sync(vault: &mut Vault, scan: RemoteScan) -> Result<SyncReport> {
     vault.key()?;
-    let mut rep = SyncReport::default();
+    let RemoteScan {
+        plan,
+        stats,
+        unchanged,
+        remote_objs,
+        blocked,
+        errors,
+        ignored,
+    } = scan;
+    if plan.vault_id != vault.header.vault_id {
+        return Err(VaultError::other("the vault changed during sync"));
+    }
+    let remote_dir = plan.remote_dir.as_path();
+    let mut rep = SyncReport {
+        errors,
+        ignored,
+        ..SyncReport::default()
+    };
     let robj = remote_dir.join("objects");
     mkdir_private(remote_dir)?;
     if fs::symlink_metadata(&robj).is_ok_and(|m| m.file_type().is_symlink()) {
@@ -140,67 +280,18 @@ pub(crate) fn sync_dir(vault: &mut Vault, remote_dir: &Path, cache: bool) -> Res
         }
     }
 
-    // ---- which remote files changed since this device last read them
-    let dir_key = remote_dir.to_string_lossy().into_owned();
     let now = now_ms();
-    let full =
-        !cache || vault.state.seen_dir != dir_key || now - vault.state.full_check > FULL_CHECK_MS;
-    if full && cache {
+    if plan.full && plan.cache {
         vault.state.seen.clear();
-        vault.state.seen_dir = dir_key;
+        vault.state.seen_dir = remote_dir.to_string_lossy().into_owned();
     }
-    // (size, mtime ns) of every remote file, taken BEFORE it is read
-    let mut stats: HashMap<String, (i64, i64)> = HashMap::new();
-    // files skipped because neither they nor the local copy changed since the last sync
-    let mut unchanged: HashSet<String> = HashSet::new();
-
-    // ---- read remote objects (keep the exact verified bytes: no re-read, no TOCTOU)
-    let mut remote_objs: BTreeMap<String, (Obj, Vec<u8>)> = BTreeMap::new();
-    let mut blocked: HashSet<String> = HashSet::new();
-    let mut names: Vec<String> = fs::read_dir(&robj)?
-        .filter_map(|e| e.ok())
-        .filter_map(|e| e.file_name().into_string().ok())
+    // skipped files that are still the same as the local copy (not edited since phase 1)
+    let skip: HashSet<String> = unchanged
+        .iter()
+        .filter(|(id, &h)| vault.objs.get(*id).is_some_and(|l| (l.hlc.0, l.hlc.1) == h))
+        .map(|(id, _)| id.clone())
         .collect();
-    names.sort();
-    for name in names {
-        if !is_obj_name(&name) {
-            rep.ignored.push(name);
-            continue;
-        }
-        let p = robj.join(&name);
-        let stem = name[..32].to_string();
-        if let Some(st) = file_stat(&p) {
-            stats.insert(stem.clone(), st);
-            let same = !full
-                && vault.state.seen.get(&stem).is_some_and(|&(sz, mt, w, c)| {
-                    (sz, mt) == st
-                        && vault
-                            .objs
-                            .get(&stem)
-                            .is_some_and(|l| (l.hlc.0, l.hlc.1) == (w, c))
-                });
-            if same {
-                unchanged.insert(stem);
-                rep.unchanged += 1;
-                continue;
-            }
-        }
-        match read_capped(&p, MAX_FILE_BYTES) {
-            Ok(bytes) => match vault.parse_object_bytes(&stem, &bytes) {
-                Ok(o) => {
-                    remote_objs.insert(o.id.clone(), (o, bytes));
-                }
-                Err(_) => {
-                    rep.errors.push(name);
-                    blocked.insert(stem);
-                }
-            },
-            Err(_) => {
-                rep.errors.push(name);
-                blocked.insert(stem);
-            }
-        }
-    }
+    rep.unchanged = skip.len();
 
     let local_objs: BTreeMap<String, Obj> = vault.objs.clone();
     let all_ids: BTreeSet<String> = local_objs
@@ -210,7 +301,7 @@ pub(crate) fn sync_dir(vault: &mut Vault, remote_dir: &Path, cache: bool) -> Res
         .collect();
 
     for oid in all_ids {
-        if blocked.contains(&oid) || unchanged.contains(&oid) {
+        if blocked.contains(&oid) || skip.contains(&oid) {
             continue;
         }
         let l = local_objs.get(&oid);
@@ -312,18 +403,17 @@ pub(crate) fn sync_dir(vault: &mut Vault, remote_dir: &Path, cache: bool) -> Res
         let Some(l) = vault.objs.get(oid) else {
             continue;
         };
-        let remote_hlc = match remote_objs.get(oid) {
-            Some((r, _)) => Some(&r.hlc),
-            None if unchanged.contains(oid) => Some(&l.hlc),
-            None => None,
+        let same = match remote_objs.get(oid) {
+            Some((r, _)) => r.hlc == l.hlc,
+            None => skip.contains(oid),
         };
-        if remote_hlc == Some(&l.hlc) {
+        if same {
             seen.insert(oid.clone(), (sz, mt, l.hlc.0, l.hlc.1));
         }
     }
-    if cache {
+    if plan.cache {
         vault.state.seen = seen;
-        if full {
+        if plan.full {
             vault.state.full_check = now;
         }
     }

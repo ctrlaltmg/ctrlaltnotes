@@ -10,6 +10,7 @@
 //! compromised page can never make the backend read or write arbitrary files.
 #![forbid(unsafe_code)]
 
+pub mod contract;
 mod harden;
 pub use harden::harden_process;
 
@@ -20,7 +21,8 @@ use ctrlaltnotes_core::policy;
 use ctrlaltnotes_core::quick::{self, QuickMeta};
 use ctrlaltnotes_core::vault::FolderNode;
 use ctrlaltnotes_core::{
-    join_from_bundle, sync_bundle, sync_folder, NoteEntry, Tree, Vault, VaultError,
+    apply_sync, bundle_plan, join_from_bundle, plan_sync, scan_remote, sync_folder, BundleSync,
+    NoteEntry, SyncPlan, SyncReport, Tree, Vault, VaultError,
 };
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -300,6 +302,17 @@ struct Inner {
     note_fails: u32,
     note_locked_until: Option<Instant>,
     sync: Option<SyncTarget>,
+    /// A sync is between its phases (reading the sync folder runs without this lock).
+    syncing: bool,
+}
+
+/// Clears `Inner::syncing` however the sync ends.
+struct SyncBusy<'a>(&'a Service);
+
+impl Drop for SyncBusy<'_> {
+    fn drop(&mut self) {
+        self.0.lock_inner().syncing = false;
+    }
 }
 
 pub struct Service {
@@ -338,6 +351,7 @@ impl Service {
                 note_fails: 0,
                 note_locked_until: None,
                 sync,
+                syncing: false,
             }),
         });
         // Idle auto-lock watchdog. Holds only a Weak reference so dropping the service stops it.
@@ -521,6 +535,63 @@ impl Service {
         Ok(())
     }
 
+    /// Sync in phases so the app stays responsive: the vault is locked only to plan the sync
+    /// and to merge the result. Listing, reading and authenticating the sync folder (or bundle),
+    /// which can be slow on a cloud drive, run without the lock. One sync at a time.
+    fn sync_now(&self, a: &JMap) -> Result<Value, ApiError> {
+        enum Phase {
+            Folder(SyncPlan),
+            Bundle(BundleSync, SyncPlan),
+        }
+        // automatic background sync runs on a timer and must not keep an idle vault unlocked
+        let auto = a.get("auto") == Some(&Value::Bool(true));
+        let phase = {
+            let mut guard = self.lock_inner();
+            let g: &mut Inner = &mut guard;
+            if !auto {
+                g.last = Instant::now();
+            }
+            let target = g
+                .sync
+                .clone()
+                .ok_or_else(|| ApiError::Bad("no sync target configured".to_string()))?;
+            if g.syncing {
+                return Err(ApiError::Bad("a sync is already running".to_string()));
+            }
+            let v = Self::vault_mut(g)?;
+            let phase = match target.kind {
+                SyncKind::Folder => Phase::Folder(plan_sync(v, &target.path, true)?),
+                SyncKind::Bundle => {
+                    let (b, p) = bundle_plan(v, &target.path)?;
+                    Phase::Bundle(b, p)
+                }
+            };
+            g.syncing = true;
+            phase
+        };
+        let _busy = SyncBusy(self);
+        let (scan, bundle) = match phase {
+            Phase::Folder(p) => (scan_remote(p)?, None),
+            Phase::Bundle(b, p) => (b.scan(p)?, Some(b)),
+        };
+        let rep: SyncReport = {
+            let mut guard = self.lock_inner();
+            // locked (or another vault opened) meanwhile: nothing is merged
+            apply_sync(Self::vault_mut(&mut guard)?, scan)?
+        };
+        if let Some(b) = bundle {
+            b.finish()?;
+        }
+        Ok(obj(vec![
+            ("pushed", num(rep.pushed.len() as i64)),
+            ("pulled", num(rep.pulled.len() as i64)),
+            ("conflicts", num(rep.conflicts.len() as i64)),
+            ("errors", num(rep.errors.len() as i64)),
+            ("rolled_back", num(rep.rolled_back.len() as i64)),
+            ("unchanged", num(rep.unchanged as i64)),
+        ]))
+    }
+
     /// Execute one UI command. `host_path` is a path chosen by the HOST (native dialog); it is
     /// never taken from `args`.
     pub fn dispatch(
@@ -530,6 +601,10 @@ impl Service {
         host_path: Option<&Path>,
     ) -> Result<Value, ApiError> {
         let a: &JMap = args.as_object().ok_or_else(bad)?;
+        contract::check(cmd, a)?;
+        if cmd == "sync_now" {
+            return self.sync_now(a);
+        }
         let mut guard = self.lock_inner();
         let g: &mut Inner = &mut guard;
         // `status` is polled by the UI and automatic background sync (`sync_now` with
@@ -954,25 +1029,6 @@ impl Service {
                 Ok(attachment_value(&e))
             }
 
-            "sync_now" => {
-                let target = g
-                    .sync
-                    .clone()
-                    .ok_or_else(|| ApiError::Bad("no sync target configured".to_string()))?;
-                let v = Self::vault_mut(g)?;
-                let rep = match target.kind {
-                    SyncKind::Folder => sync_folder(v, &target.path)?,
-                    SyncKind::Bundle => sync_bundle(v, &target.path)?,
-                };
-                Ok(obj(vec![
-                    ("pushed", num(rep.pushed.len() as i64)),
-                    ("pulled", num(rep.pulled.len() as i64)),
-                    ("conflicts", num(rep.conflicts.len() as i64)),
-                    ("errors", num(rep.errors.len() as i64)),
-                    ("rolled_back", num(rep.rolled_back.len() as i64)),
-                    ("unchanged", num(rep.unchanged as i64)),
-                ]))
-            }
             "set_sync" => {
                 let kind = SyncKind::parse(req_str(a, "kind")?).ok_or_else(bad)?;
                 let path =

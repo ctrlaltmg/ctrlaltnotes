@@ -14,6 +14,8 @@ Service::dispatch(cmd: &str, args: &Value, host_path: Option<&Path>) -> Result<V
 * Web: `POST /api/<cmd>`, body = JSON object, header `Authorization: Bearer <token>`, `Content-Type: application/json`.
 * Desktop: `invoke('rpc', { cmd, args })`.
 
+Every call is first checked against the **command contract** (`crates/service/src/contract.rs`): the command must exist, every argument must be one it takes, required ones must be present and each must have its declared type (`string`, `id` = 32 hex characters, `boolean`, `integer`, `id[]`, `string[]`, `{path,text}[]`; an optional argument may be `null`). Anything else is refused with `bad_request` (unknown command: `not_found`) before the command runs; each command's own checks (lengths, ranges, existence) still follow. Tests keep the contract in step with the dispatcher, with every call the interface makes and with this page. `save_attachment` also takes an optional `name`, used only by the desktop app as the file name suggested in its save dialog.
+
 Commands other than `status`, `touch`, `create_vault`, `unlock`, `unlock_quick`, `join_vault`, `quick_info` need an **unlocked** vault and otherwise fail with `locked`.
 
 ## Errors
