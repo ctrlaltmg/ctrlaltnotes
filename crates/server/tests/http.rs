@@ -86,7 +86,8 @@ fn serves_ui_with_strict_headers() {
         "/viz.js",
         "/api.js",
         "/quick.js",
-        "/app.js",
+        "/core.js",
+        "/main.js",
     ] {
         let resp = get(&r, p, None);
         assert_eq!(status(&resp), 200, "{p}");
@@ -106,6 +107,20 @@ fn serves_ui_with_strict_headers() {
 }
 
 #[test]
+fn every_ui_file_is_served() {
+    // a module or asset added to ui/ but not to the server's table would break the web version
+    let (_d, r) = boot();
+    let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui");
+    for e in std::fs::read_dir(ui).unwrap() {
+        let name = e.unwrap().file_name().into_string().unwrap();
+        if name.ends_with(".js") || name.ends_with(".css") {
+            assert_eq!(status(&get(&r, &format!("/{name}"), None)), 200, "{name}");
+        }
+    }
+    r.shutdown();
+}
+
+#[test]
 fn ui_has_no_inline_script_or_style_and_no_remote_urls() {
     let (_d, r) = boot();
     let html = body(&get(&r, "/", None)).to_string();
@@ -117,7 +132,16 @@ fn ui_has_no_inline_script_or_style_and_no_remote_urls() {
         assert!(!l.contains("http"), "remote script: {l}");
     }
     for f in [
-        "/app.js",
+        "/core.js",
+        "/passwords.js",
+        "/screens.js",
+        "/sidebar.js",
+        "/menus.js",
+        "/settings.js",
+        "/editor.js",
+        "/attachments.js",
+        "/extras.js",
+        "/main.js",
         "/api.js",
         "/md.js",
         "/viz.js",

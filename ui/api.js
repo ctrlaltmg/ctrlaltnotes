@@ -14,7 +14,7 @@
   }
 
   function fail(wire, status) {
-    const e = new Error(String(wire));
+    const e = /** @type {ApiError} */ (new Error(String(wire)));
     e.code = 'error'; e.retry = 0;
     if (wire === 'locked') e.code = 'locked';
     else if (wire === 'cancelled') e.code = 'cancelled';

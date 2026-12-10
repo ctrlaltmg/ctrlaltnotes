@@ -10,6 +10,7 @@ app/gen/schemas/
 *.p8
 *.mobileprovision
 __pycache__/
+node_modules/
 *.pyc
 .venv/
 # test vaults and exports must never be committed

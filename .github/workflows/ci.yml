@@ -126,6 +126,11 @@ jobs:
           node-version: 22
       - run: for f in ui/*.js; do node --check "$f"; done
       - run: ./scripts/ui-safety.sh
+      # Type-check the UI (plain JavaScript with JSDoc): catches a name used but never imported,
+      # a misspelt property, a wrong argument type. Installs only the pinned TypeScript, no scripts.
+      - run: npm ci --prefix tools/ui-check --ignore-scripts --no-audit --no-fund
+      - run: tools/ui-check/node_modules/.bin/tsc -p tools/ui-check/tsconfig.json
+      - run: python3 scripts/ui-strings.py --check
 
   browser:
     # The browser suites against the release build of the web host: the UI end to end, every

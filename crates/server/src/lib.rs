@@ -44,7 +44,7 @@ pub fn set_request_deadline_ms(ms: u64) {
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
 img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-const STATIC_FILES: [(&str, &[u8], &str); 14] = [
+const STATIC_FILES: [(&str, &[u8], &str); 24] = [
     (
         "/",
         include_bytes!("../../../ui/index.html"),
@@ -86,8 +86,58 @@ const STATIC_FILES: [(&str, &[u8], &str); 14] = [
         "text/javascript; charset=utf-8",
     ),
     (
-        "/app.js",
-        include_bytes!("../../../ui/app.js"),
+        "/i18n.js",
+        include_bytes!("../../../ui/i18n.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/core.js",
+        include_bytes!("../../../ui/core.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/passwords.js",
+        include_bytes!("../../../ui/passwords.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/screens.js",
+        include_bytes!("../../../ui/screens.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/sidebar.js",
+        include_bytes!("../../../ui/sidebar.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/menus.js",
+        include_bytes!("../../../ui/menus.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/settings.js",
+        include_bytes!("../../../ui/settings.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/editor.js",
+        include_bytes!("../../../ui/editor.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/attachments.js",
+        include_bytes!("../../../ui/attachments.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/extras.js",
+        include_bytes!("../../../ui/extras.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/main.js",
+        include_bytes!("../../../ui/main.js"),
         "text/javascript; charset=utf-8",
     ),
     (

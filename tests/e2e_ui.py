@@ -670,6 +670,54 @@ try:
 
         real3 = [e for e in errors3 if "Failed to load resource" not in e]
         check("no script errors in the new features: %r" % real3, not real3)
+
+        # ================================================================ phone (375 px wide, touch screen)
+        ctx4 = b.new_context(viewport={"width": 375, "height": 740}, is_mobile=True, has_touch=True)
+        ph = ctx4.new_page()
+        errors4 = []
+        ph.on("pageerror", lambda e: errors4.append(str(e)))
+        ph.goto(url)
+        expect(ph.locator(".shell, .lock").first).to_be_visible()
+        if ph.get_by_role("button", name="Use recovery key").count():
+            ph.get_by_role("button", name="Use recovery key").click()
+            ph.get_by_label("Recovery key").fill(key); ph.get_by_role("button", name="Unlock", exact=True).click()
+        menu_btn = ph.get_by_role("button", name="Toggle navigation")
+        expect(menu_btn).to_be_visible()
+        wide = lambda: ph.evaluate("document.documentElement.scrollWidth")
+        check("phone: nothing wider than the screen", wide() <= 375)
+        check("phone: the sidebar starts closed", menu_btn.get_attribute("aria-expanded") == "false")
+        menu_btn.click(); expect(menu_btn).to_have_attribute("aria-expanded", "true")
+        expect(ph.locator("#tree").get_by_text("Plan").first).to_be_in_viewport()
+        ph.locator(".scrim").click(position={"x": 360, "y": 400})
+        expect(menu_btn).to_have_attribute("aria-expanded", "false")
+        check("phone: Menu opens the sidebar as a drawer, tapping beside it closes it")
+        # a long press opens the menu a right-click would, and lifting the finger does not open the note
+        menu_btn.click()
+        prow = ph.locator("#tree .row", has_text="Plan").first
+        bx = prow.bounding_box(); cx, cy = bx["x"] + 40, bx["y"] + bx["height"] / 2
+        prow.dispatch_event("pointerdown", {"pointerType": "touch", "clientX": cx, "clientY": cy, "isPrimary": True})
+        expect(ph.get_by_role("menuitem", name="Rename")).to_be_visible(timeout=2000)
+        prow.dispatch_event("pointerup", {"pointerType": "touch", "clientX": cx, "clientY": cy})
+        prow.dispatch_event("click")
+        expect(ph.get_by_role("menuitem", name="Rename")).to_be_visible()
+        check("phone: a long press on a note opens its menu, and the tap that ends it is ignored",
+              menu_btn.get_attribute("aria-expanded") == "true")
+        ph.keyboard.press("Escape"); ph.mouse.click(5, 700)
+        # a short tap still opens the note
+        prow.dispatch_event("pointerdown", {"pointerType": "touch", "clientX": cx, "clientY": cy, "isPrimary": True})
+        prow.dispatch_event("pointerup", {"pointerType": "touch", "clientX": cx, "clientY": cy})
+        prow.click()
+        expect(ph.get_by_label("Title")).to_have_value("Plan")
+        check("phone: a short tap opens the note and closes the drawer", menu_btn.get_attribute("aria-expanded") == "false")
+        tb = ph.locator(".tbar").bounding_box()
+        check("phone: the formatting buttons fit on one line (scrolls sideways)", tb is None or tb["height"] < 60)
+        check("phone: nothing wider than the screen with a note open", wide() <= 375)
+        fs = ph.evaluate("parseFloat(getComputedStyle(document.querySelector('textarea')).fontSize)")
+        check("phone: text fields use at least 16 px (iOS would zoom in otherwise)", fs >= 16)
+        menu_btn.click(); ph.get_by_role("button", name="New", exact=True).click()
+        expect(ph.get_by_role("menuitem", name="New note")).to_be_visible()
+        check("phone: a New button offers what right-clicking the sidebar does")
+        check("phone: no script errors: %r" % errors4, not errors4)
         b.close()
     print(f"\n{len(ok)} browser checks passed")
 finally:

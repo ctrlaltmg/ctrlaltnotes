@@ -57,4 +57,14 @@ step "UI never builds HTML from strings or runs strings as code"
 step "UI JavaScript syntax"
 for f in ui/*.js; do node --check "$f"; done
 
+step "UI types and imports (TypeScript checker over the plain JavaScript; nothing is built)"
+# Only TypeScript itself (no dependencies), installed from the lockfile with its hash, no install scripts.
+if [ ! -x tools/ui-check/node_modules/.bin/tsc ]; then
+  npm ci --prefix tools/ui-check --ignore-scripts --no-audit --no-fund >/dev/null
+fi
+tools/ui-check/node_modules/.bin/tsc -p tools/ui-check/tsconfig.json
+
+step "Interface text: every string goes through tr() and is in the translation template"
+python3 scripts/ui-strings.py --check
+
 printf '\nAll checks passed.\n'

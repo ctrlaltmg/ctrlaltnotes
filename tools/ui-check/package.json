@@ -1,0 +1,12 @@
+{
+  "name": "ctrlaltnotes-ui-check",
+  "private": true,
+  "description": "Type-checks ui/*.js (plain JavaScript with JSDoc) with the TypeScript compiler. Not shipped.",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "check": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}

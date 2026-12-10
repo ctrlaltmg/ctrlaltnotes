@@ -46,7 +46,7 @@ Preferences are stored next to the vault folder: `<vault>-settings.json` (per-va
 | Resource exhaustion | Header ≤ 16 KiB, body ≤ 6 MiB, ≤ 32 connections, per-read and whole-request deadline (slowloris) |
 | Path attacks | No API accepts a path; paths come only from launch flags |
 
-Static files (`/`, `app.css`, `app.js`, `md.js`, `viz.js`, `import.js`, `api.js`, `quick.js`, logos and icons) are compiled into the binary.
+Static files (`/`, `app.css`, the interface modules, `md.js`, `viz.js`, `import.js`, `api.js`, `quick.js`, logos and icons) are compiled into the binary. A test checks that every script and style sheet in `ui/` is served.
 
 ## Not covered
 

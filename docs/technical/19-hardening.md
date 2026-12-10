@@ -17,7 +17,7 @@ This page lists every hardening measure, where it lives and how it is checked. "
 | **Navigation guard**: the window can only show the bundled UI. Any navigation elsewhere is refused, so a remote page can never end up next to the IPC bridge | `app/src/main.rs` (`navigation_allowed`) | Code review |
 | File paths only from native dialogs opened in Rust, never from the page | `app/src/main.rs`, `crates/service` | Service tests |
 | One IPC entry point; every command validated in the service | `crates/service` | 31 service tests |
-| Keys wiped on lock, idle, window close and quit (`zeroize`); decrypted DOM cleared | `crates/core`, `ui/app.js` | Tests and review |
+| Keys wiped on lock, idle, window close and quit (`zeroize`); decrypted DOM cleared | `crates/core`, `ui/core.js` | Tests and review |
 | **No core dumps** (macOS, Linux): a crash cannot write decrypted notes to disk. The web host on Linux is also non-dumpable, so other programs of the same user cannot attach a debugger | `crates/service/src/harden.rs`, called first in both `main` functions | Unit test |
 | No dev tools in release builds | Tauri default (no `devtools` feature) | Build config |
 | UI builds every node with `createElement`/`textContent`; no HTML from strings | `ui/*.js` | Review; `md_robustness.py` |

@@ -5,7 +5,25 @@ order: 10
 ---
 # Front end
 
-`ui/` has no framework and no build step: `index.html`, `app.css`, and six scripts loaded in order: `viz.js` (charts, flowcharts, math), `md.js`, `import.js` (reading exports of other apps, see [Note features](20-note-features.md#import)), `api.js`, `quick.js`, `app.js`.
+`ui/` has no framework and no build step: `index.html`, `app.css`, five classic scripts loaded in order (`viz.js` for charts, flowcharts and math; `md.js`; `import.js`, reading exports of other apps, see [Note features](20-note-features.md#import); `api.js`; `quick.js`), then the interface itself as ES modules starting at `main.js`:
+
+| Module | What it holds |
+|---|---|
+| `core.js` | State, `h()` (builds DOM nodes), messages, theme, `A()` (every service call). Imports nothing, so it is always evaluated first |
+| `i18n.js` | `tr()`, the interface text (see [Interface text](#interface-text)) |
+| `passwords.js` | Password strength and generation, the new-password fields |
+| `screens.js` | First run, recovery key, joining, unlock, the main screen |
+| `sidebar.js` | Tree, tags, archive, trash, drag and drop, the phone drawer |
+| `menus.js` | Context menus, dialogs, pin / trash / restore / move / new |
+| `settings.js` | Settings, password and key changes, export |
+| `editor.js` | Editor, toolbar, preview, saving, titles and `[[links]]` |
+| `attachments.js` | Attachments (decrypted only into memory) and note passwords |
+| `extras.js` | History, templates and the daily note, quick switcher, graph, import |
+| `main.js` | Sync, activity and idle lock, long press, start-up |
+
+Modules import each other in a cycle (the screens call the menus, the menus redraw the screens), which ES modules allow because no module calls another while it is being evaluated. `core.js` stays out of the cycle: what a "locked" answer does is set by `main.js` (`setOnLocked`).
+
+**Type checking.** `tools/ui-check` runs the TypeScript compiler over the plain JavaScript (`checkJs`, JSDoc types, nothing is built or shipped). It finds a name used but not imported, a property that does not exist, an unused import. It is pinned (TypeScript 6.0.3, no dependencies, installed from its lockfile with `--ignore-scripts`) and runs in `scripts/check.sh` and CI. It found the two missing imports of the module split before any test did.
 
 ## Rules
 
@@ -14,12 +32,20 @@ order: 10
 3. **No remote resources.** No fonts, images or scripts from other origins.
 4. The page never holds a file path.
 
+## Interface text
+
+Every string the interface shows goes through `tr('English text', { name: value })` in `i18n.js`. The English text is the key; `{name}` placeholders take numbers, titles and places, so a translation can put them anywhere in its sentence. `scripts/ui-strings.py` lists every string into `docs/translations/template.json` and fails the gate when the list is out of date or a `tr()` call has no plain string. A translation is plain text inserted with `textContent`, so it cannot add markup. No translation is loaded yet; see `docs/translations/README.md`.
+
+## Phones and touch screens
+
+Below 720 px the sidebar is a drawer (**Menu** opens it, tapping beside it or opening a note closes it), the formatting toolbar is one line that scrolls sideways, and fields use 16 px text (smaller text makes iOS zoom into the field). On touch screens buttons and rows are at least 40 px high and the per-row **…** buttons are always visible (there is no hover). A **long press** (half a second without moving) opens the menu a right-click would: Android does this itself, iOS does not; whichever comes first wins and the tap that ends the press is dropped. A **New** button in the sidebar footer offers what right-clicking the sidebar does. The page keeps clear of the notch and the home bar (`viewport-fit=cover` and `env(safe-area-inset-*)`, all 0 on a computer).
+
 ## Markdown renderer (`md.js`)
 
 * Block elements: headings, paragraphs, lists (ordered, unordered, task lists), quotes, fenced code, tables, rules.
 * Inline: `**bold**`, `*italic*`, `__bold__`, `_italic_`, `~~strike~~`, `` `code` ``, `++underline++`, `==highlight==`, links.
 * Links only for `http:`, `https:`, `mailto:`; a `mailto:` query (cc, bcc, body) is stripped. Remote and `data:` images are never loaded; they are shown as links.
-* Extras: `#tags` (chips), `[[links]]`, `![](attachment:<id>)` images, ` ```chart ` / ` ```flow ` blocks and `$math$` / `$$` blocks (via `viz.js`). What a tag, link or attachment does is passed in by `app.js` as `renderMarkdown(text, {image, attachment, tag, wikilink})`; without it they are plain marked text, so `md.js` can never fetch anything by itself. See [Note features](20-note-features.md).
+* Extras: `#tags` (chips), `[[links]]`, `![](attachment:<id>)` images, ` ```chart ` / ` ```flow ` blocks and `$math$` / `$$` blocks (via `viz.js`). What a tag, link or attachment does is passed in by `editor.js` as `renderMarkdown(text, {image, attachment, tag, wikilink})`; without it they are plain marked text, so `md.js` can never fetch anything by itself. See [Note features](20-note-features.md).
 * **Work limits**: input shortened above 500,000 characters; lines are hard-wrapped at 4,000; inline text is processed in chunks of 2,000; a per-render regex budget; blockquote depth ≤ 8; tables ≤ 100 columns. This stopped the regular-expression and stack attacks found in the [pentest](14-pentest-report.md).
 
 ## Editor
