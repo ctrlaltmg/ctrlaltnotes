@@ -1194,3 +1194,66 @@ fn export_download_with_attachments_is_a_zip_counting_notes() {
     );
     assert_eq!(d["count"], json!(1));
 }
+
+// ------------------------------------------------------------------ events and sleep
+fn listen(s: &Service) -> Arc<std::sync::Mutex<Vec<(String, Value)>>> {
+    let got = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let g = got.clone();
+    s.set_event_sink(Some(Box::new(move |name: &str, data: Value| {
+        g.lock().unwrap().push((name.to_string(), data));
+    })));
+    got
+}
+
+#[test]
+fn the_idle_lock_counts_time_the_device_spent_asleep() {
+    // macOS and iOS stop the monotonic clock during sleep: a laptop closed for an hour must
+    // still wake up locked
+    let (_d, s) = unlocked();
+    let got = listen(&s);
+    s.pretend_slept(Duration::from_secs(3600));
+    s.tick();
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+    assert_eq!(
+        got.lock().unwrap().as_slice(),
+        &[("locked".to_string(), json!({"reason": "idle"}))]
+    );
+}
+
+#[test]
+fn a_short_sleep_or_a_clock_set_back_does_not_lock() {
+    let (_d, s) = unlocked();
+    s.pretend_slept(Duration::from_secs(30));
+    s.tick();
+    assert!(call(&s, "tree", json!({})).is_ok());
+}
+
+#[test]
+fn coming_back_to_the_front_locks_first_then_tells_the_ui() {
+    let (_d, s) = unlocked();
+    let got = listen(&s);
+    s.app_backgrounded();
+    s.pretend_slept(Duration::from_secs(3600));
+    s.app_foregrounded();
+    let names: Vec<String> = got.lock().unwrap().iter().map(|(n, _)| n.clone()).collect();
+    assert_eq!(names, ["background", "locked", "foreground"]);
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+}
+
+#[test]
+fn events_carry_no_note_content_and_a_user_lock_sends_none() {
+    let (_d, s) = unlocked();
+    new_note(&s, "Secret title", "secret body");
+    let got = listen(&s);
+    call(&s, "lock", json!({})).unwrap();
+    assert!(got.lock().unwrap().is_empty(), "the UI that locked knows");
+    call(&s, "unlock", json!({"password": PW})).unwrap();
+    s.lock_now();
+    s.app_backgrounded();
+    s.app_foregrounded();
+    let all = format!("{:?}", got.lock().unwrap());
+    assert!(!all.contains("Secret") && !all.contains("secret"), "{all}");
+    s.set_event_sink(None);
+    s.app_backgrounded();
+    assert_eq!(got.lock().unwrap().len(), 3, "no listener, no events");
+}

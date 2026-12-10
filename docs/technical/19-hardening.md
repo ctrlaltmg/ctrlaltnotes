@@ -1,6 +1,6 @@
 ---
 title: Hardening checklist
-description: Every security control in the app, the web host, the website and the supply chain, how each is verified, and what is still open.
+description: Every security control in the apps, the test host, the website and the supply chain, how each is verified, and what is still open.
 order: 19
 ---
 # Hardening checklist
@@ -18,7 +18,7 @@ This page lists every hardening measure, where it lives and how it is checked. "
 | File paths only from native dialogs opened in Rust, never from the page | `app/src/main.rs`, `crates/service` | Service tests |
 | One IPC entry point; every command validated in the service | `crates/service` | 31 service tests |
 | Keys wiped on lock, idle, window close and quit (`zeroize`); decrypted DOM cleared | `crates/core`, `ui/core.js` | Tests and review |
-| **No core dumps** (macOS, Linux): a crash cannot write decrypted notes to disk. The web host on Linux is also non-dumpable, so other programs of the same user cannot attach a debugger | `crates/service/src/harden.rs`, called first in both `main` functions | Unit test |
+| **No core dumps** (macOS, Linux): a crash cannot write decrypted notes to disk. The test host on Linux is also non-dumpable, so other programs of the same user cannot attach a debugger | `crates/service/src/harden.rs`, called first in both `main` functions | Unit test |
 | No dev tools in release builds | Tauri default (no `devtools` feature) | Build config |
 | UI builds every node with `createElement`/`textContent`; no HTML from strings | `ui/*.js` | Review; `md_robustness.py` |
 
@@ -34,9 +34,9 @@ This page lists every hardening measure, where it lives and how it is checked. "
 | RFC known-answer tests for the cryptography; NIST password policy tests; penetration-test regression tests | `crates/core/tests` |
 | A header from the sync folder is adopted only if it unlocks the same master key (no key substitution through a multi-key wrap); older copies are reported as `rolled_back` | `crates/core/src/vault.rs`, `sync.rs`; tests in `crates/core/tests/sync.rs` |
 
-## Web host (`ctrlaltnotes-web`)
+## Test host (`ctrlaltnotes-test-host`, never released)
 
-Loopback only, a random launch token, Host and Origin checks, request size and time limits, a strict CSP and security headers, no path accepted from the page. See [Web host](07-web-host.md) and the [pentest report](14-pentest-report.md).
+Loopback only, a random launch token, Host and Origin checks, request size and time limits, a strict CSP and security headers, no path accepted from the page. See [Test host](07-test-host.md) and the [pentest report](14-pentest-report.md).
 
 ## Supply chain and repository
 

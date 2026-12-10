@@ -3,12 +3,21 @@ name = "ctrlaltnotes-desktop"
 version = "0.1.0-alpha.3"
 edition = "2021"
 rust-version = "1.80"
-description = "CtrlAltNotes native app for macOS, Windows and Linux (Tauri 2 shell around the shared Rust backend)"
+description = "CtrlAltNotes native app for macOS, Windows, Linux, iOS and Android (Tauri 2 shell around the shared Rust backend)"
 license = "AGPL-3.0-only"
 publish = false
 
 [lints]
 workspace = true
+
+# iOS links a static library and Android loads a shared one; the desktop binary uses the rlib
+[lib]
+name = "ctrlaltnotes_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "ctrlaltnotes-desktop"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

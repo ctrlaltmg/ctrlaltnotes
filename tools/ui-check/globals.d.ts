@@ -8,7 +8,7 @@ interface ApiError extends Error {
   code: string;
   /** Seconds to wait, for `throttled`. */
   retry: number;
-  /** HTTP status in the web version, 0 in the desktop app. */
+  /** HTTP status from the test host, 0 in the apps. */
   status: number;
 }
 
@@ -16,8 +16,10 @@ interface Window {
   CAN: {
     /** Run one service command (see crates/service/src/contract.rs). */
     call(cmd: string, args?: Record<string, unknown>): Promise<any>;
-    /** Inside the desktop app (Tauri) rather than the web version. */
+    /** Inside the app (Tauri) rather than the test host. */
     native: boolean;
+    /** Receive backend events (app only); false where there are none (the test host). */
+    onEvent(fn: (event: string, data: any) => void): boolean;
   };
   renderMarkdown(src: string, opts?: Record<string, unknown>): DocumentFragment;
   safeHref(href: string): string | null;

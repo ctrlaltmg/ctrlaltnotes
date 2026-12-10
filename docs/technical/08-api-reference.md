@@ -33,7 +33,7 @@ HTTP status codes: 200, 400 (bad request), 401 (token), 403 (host/origin), 404, 
 
 | Command | Arguments | Result |
 |---|---|---|
-| `status` | none | `{exists, unlocked, sync, sync_label, can_pick, theme, vault_custom, vault_label, idle_lock, quick, settings}` |
+| `status` | none | `{exists, unlocked, sync, sync_label, can_pick, mobile, theme, language, vault_custom, vault_label, idle_lock, quick, settings}` (`mobile` = running on a phone) |
 | `touch` | none | `{ok}`; resets the idle timer |
 | `create_vault` | `password` | `{recovery_key}`; applies the [password policy](05-password-policy.md) |
 | `unlock` | `password` **or** `recovery` | `{ok}` |

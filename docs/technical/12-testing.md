@@ -15,9 +15,10 @@ order: 12
 | Master-key replacement | `crates/core/tests/key_rotation.rs` | After a replacement an old header plus the password reads no file; notes, versions, attachments and trash stay readable with edit times kept; the old recovery key fails and the new one works; the password is required; an interrupted replacement finishes at the next unlock; another device adopts the key, keeps edits made meanwhile, and in the end nothing in the cloud opens with the old key; a crafted header with another key and copied earlier keys is ignored |
 | Three-way merge | `crates/core/src/merge.rs` (unit), `crates/core/tests/three_way_merge.rs` | Edits in different places of one note are combined on both devices; the same line keeps a conflict copy; a swapped or restored base file is not used; locked notes keep no base; a key change drops the bases |
 | Deletion records | `crates/core/tests/tombstones.rs` | Kept 180 days then removed on both sides, never while a folder file is unreadable; a device away longer puts unchanged deleted items in its trash, keeps edited ones; a file the cloud lost within the window is restored |
+| Events, sleep and phones | `crates/service/tests/service.rs` (events and sleep section), `.github/workflows/mobile.yml` | Idle lock counts time asleep; a short sleep or a clock set back does not lock; coming to the front locks before the UI is told; events carry no note content. CI builds the Android APK and the iOS simulator app with the security settings checked |
 | Vaults from every release | `crates/core/tests/old_vaults.rs`, `crates/core/tests/fixtures/vaults/` | A sample vault written by each released version's own code (built from its tag: folders, Unicode notes, saved versions, an attachment, pinned/favourite/archived/trashed and locked notes) opens with today's code by password and by recovery key, every item reads back exactly, and it can be edited and reopened. A folder is added for every release and never regenerated |
 | Service | `crates/service/tests/service.rs` | Command validation, throttling (including note passwords), settings, quick unlock, export, locked-state refusals, every new command |
-| Server | `crates/server/tests/http.rs` | 17 raw-socket tests: headers, token, Host/Origin, smuggling, limits, slowloris, IPv6 bind |
+| Test host | `crates/test-host/tests/http.rs` | 16 raw-socket tests: headers, token, Host/Origin, smuggling, limits, slowloris, IPv6 bind |
 | Browser end-to-end | `tests/e2e_ui.py` (CI job `browser suites`, like the three below) | 157 checks of the real UI against the real server binary, including a phone-size touch screen (drawer, long press, toolbar, field text size) and languages (system default, switching, kept) (Playwright, WebAuthn virtual authenticator), including every note feature and that no attachment name, image or location data reaches the disk unencrypted |
 | Import from other apps | `tests/import_formats.py` | 34 checks: realistic sample exports of Notion, Evernote, Google Keep, Obsidian, Day One, Bear, Simplenote, Standard Notes, Drafts, HTML and a OneNote exporter go through the real UI; notes, folders, headings, tags, links and attachments are checked in the vault; zip bombs, ZIP64, `../` paths, broken zips and broken `.enex` files are handled; scripts in imported HTML never run; nothing reaches the disk unencrypted |
 | Markdown features | `tests/md_features.py` | 78 checks: every Markdown construct (headings, emphasis, escapes, links and autolinks, nested and numbered lists, tasks, tables, quotes, callouts, code, footnotes), every chart type and option, every flowchart shape and arrow, and the math commands render to the right structure; all of it together has no inline style, script, loaded image or unsafe link |
@@ -31,9 +32,9 @@ order: 12
 ```bash
 cargo test
 pip install playwright && playwright install chromium
-cargo build --release -p ctrlaltnotes-server    # the binary users get; Argon2id is much faster than in a debug build
-python3 tests/e2e_ui.py target/release/ctrlaltnotes-web
-python3 tests/import_formats.py target/release/ctrlaltnotes-web
+cargo build --release -p ctrlaltnotes-test-host   # release build: Argon2id is much faster than in a debug build
+python3 tests/e2e_ui.py target/release/ctrlaltnotes-test-host
+python3 tests/import_formats.py target/release/ctrlaltnotes-test-host
 python3 tests/md_features.py
 python3 tests/md_robustness.py
 ```
@@ -60,8 +61,8 @@ code), on 2026-12-04 at 0.1.0-alpha.2:
 | Functions | 90.0% |
 | Branches (nightly compiler) | 70.5% |
 
-`crates/server/src/main.rs` (0%) only parses arguments and starts the server; the server itself
-is tested through `crates/server/src/lib.rs` (93% of lines). The least-covered file is
+`crates/test-host/src/main.rs` (0%) only parses arguments and starts the server; the server itself
+is tested through `crates/test-host/src/lib.rs` (93% of lines). The least-covered file is
 `crates/core/src/media.rs` (63% of lines), the photo-metadata remover, which is also fuzzed (`media_clean`).
 The desktop shell (`app/`) and the JavaScript UI are not part of these numbers; the UI is covered
 by the browser end-to-end, import and Markdown suites above.

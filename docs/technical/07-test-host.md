@@ -1,32 +1,32 @@
 ---
-title: Web host
-description: The hardened localhost HTTP server, its protections and its command-line options.
+title: Test host
+description: The localhost server the browser test suites drive. Not a product and never released.
 order: 7
 ---
-# Web host
+# Test host
 
-`crates/server/` is a tiny, dependency-free (`std` only) HTTP/1.1 server. It exists so the web version can run with no installer.
+`crates/test-host/` is a tiny, dependency-free (`std` only) HTTP/1.1 server that serves `ui/` and passes each command to the same `Service` the apps use. It exists **only so the browser test suites can drive the interface**: a test browser cannot drive the apps' own windows. CtrlAltNotes is released only as the desktop app (macOS, Windows, Linux) and the phone app (iOS, Android); the test host is never built for a release or offered for download. Until 0.1.0-alpha.3 it was shipped as the "web version" (`ctrlaltnotes-web`).
 
-## Running it
+It is still hardened as if it were exposed, because it holds a real (test) vault while the tests run.
+
+## Running it (tests only)
 
 ```bash
-cargo run --release -p ctrlaltnotes-server
-# or the built binary:
-./target/release/ctrlaltnotes-web [OPTIONS]
+cargo build --release -p ctrlaltnotes-test-host
+CTRLALTNOTES_TEST_HOST=1 ./target/release/ctrlaltnotes-test-host --vault /tmp/test-vault [OPTIONS]
 ```
+
+It refuses to start without `CTRLALTNOTES_TEST_HOST=1` and a `--vault`, and it never opens a browser.
 
 | Option | Meaning |
 |---|---|
-| `--vault <DIR>` | Where the encrypted vault lives (default: per-user data folder; keeps the legacy `CtrlAltNotes` folder name) |
-| `--sync-folder <DIR>` | Folder mirrored by your cloud client |
+| `--vault <DIR>` | The test vault (required) |
+| `--sync-folder <DIR>` | Folder sync target |
 | `--sync-file <FILE>` | Single-file (bundle) sync target |
 | `--port <N>` | Fixed port (default: random free port) |
 | `--idle-lock <SECS>` | Auto-lock after this many idle seconds (default 300, minimum 10) |
-| `--no-open` | Do not open the browser |
 
-The vault password is **never** a command-line argument; it is created in the page.
-
-Preferences are stored next to the vault folder: `<vault>-settings.json` (per-vault settings) and `<vault>-app.json` (theme). The web version cannot switch vault folders from the page; start it with another `--vault` instead.
+The vault password is **never** a command-line argument; it is created in the page. Preferences are stored next to the vault folder.
 
 ## What it prints
 
@@ -39,7 +39,7 @@ Preferences are stored next to the vault folder: `<vault>-settings.json` (per-va
 | Other machines | Binds `127.0.0.1` and best-effort `[::1]` on the same port |
 | Other local pages / DNS rebinding | `Host` pinned to `127.0.0.1:PORT` or `localhost:PORT`; `Origin` must match when present |
 | Other local processes | 256-bit launch token, constant-time compare |
-| Token leakage via `ps` | Browser is opened with a private 0600 temp page that redirects, not with the token in argv |
+| Token leakage via `ps` | No browser is started by the host, so the token is never on a command line |
 | CSRF | JSON-only `POST` with a bearer token; no cookies; no CORS headers ever |
 | XSS | CSP `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:`; no inline script or style (`blob:` only for attachment images decrypted in memory) |
 | Request smuggling | No chunked encoding, single `Content-Length`, no obsolete folding, no pipelining |
@@ -50,5 +50,5 @@ Static files (`/`, `app.css`, the interface modules, `md.js`, `viz.js`, `import.
 
 ## Not covered
 
-* The token is the only credential once the vault is unlocked: protect your terminal and the printed URL.
+* The token is the only credential once the vault is unlocked: it is printed for the test runner only.
 * Windows exclusive port binding is not used.

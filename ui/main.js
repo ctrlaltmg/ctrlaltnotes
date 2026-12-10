@@ -83,15 +83,39 @@ export function activity() {
 }
 ['keydown', 'pointerdown', 'input', 'wheel'].forEach((ev) => document.addEventListener(ev, activity, { passive: true }));
 
-/* Backend auto-lock (or lock elsewhere) -> clear the screen promptly. */
+/* Backend auto-lock (or lock elsewhere) -> clear the screen promptly. The app is told at once
+ * (event); the test host is asked every 3 s. The app still checks every 30 s, in case an event
+ * was missed. */
+function lockedElsewhere() { if (S.view === 'main') { wipe(); showUnlock(tr('Locked after inactivity.')); } }
+const pushed = window.CAN.onEvent((ev) => {
+  if (ev === 'locked') lockedElsewhere();
+  else if (ev === 'background') leaving();
+  else if (ev === 'foreground') back();
+});
 setInterval(async () => {
   if (S.view !== 'main') return;
-  try { const st = await api('status'); if (!st.unlocked) { wipe(); showUnlock(tr('Locked after inactivity.')); } }
+  try { const st = await api('status'); if (!st.unlocked) lockedElsewhere(); }
   catch (_) { /* transient */ }
-}, 3000);
+}, pushed ? 30000 : 3000);
+
+/* Phones: when another app comes to the front, save, sync and cover the note so the app
+ * switcher's snapshot shows no content; on return, uncover (the backend has already locked
+ * if the vault was idle too long) and sync. */
+function cover(on) { document.documentElement.classList.toggle('covered', on); }
+async function leaving() {
+  cover(true);
+  if (S.view !== 'main') return;
+  await flush();
+  if (S.sync && S.set.auto_sync) doSync(true);
+}
+function back() {
+  cover(false);
+  if (S.view === 'main' && S.sync && S.set.auto_sync) doSync(true);
+}
+document.addEventListener('visibilitychange', () => { if (S.mobile) { if (document.hidden) cover(true); else cover(false); } });
 
 (async () => {
   try {
     await route();
-  } catch (e) { clear($app); $app.append(h('div', { class: 'empty' }, window.CAN.native ? tr('Could not start.') : tr('Open the link printed by ctrlaltnotes-web (it contains a one-time access token).'))); }
+  } catch (e) { clear($app); $app.append(h('div', { class: 'empty' }, tr('Could not start.'))); }
 })();

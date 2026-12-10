@@ -1939,7 +1939,7 @@ impl Vault {
     }
 
     /// The same selection as `export_selected`, but as in-memory entries (`name/` = folder)
-    /// for the web version's download. Names are sanitised and unique exactly like on disk.
+    /// for a browser-style download. Names are sanitised and unique exactly like on disk.
     pub fn export_entries(
         &self,
         selected: Option<&HashSet<String>>,
