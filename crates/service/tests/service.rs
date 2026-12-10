@@ -245,6 +245,26 @@ fn change_password_flow() {
 }
 
 #[test]
+fn rotate_key_flow() {
+    let (_d, s) = setup();
+    call(&s, "create_vault", json!({"password": PW})).unwrap();
+    let n = call(&s, "create_note", json!({"title": "Keep", "body": "me"})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(call(&s, "rotate_key", json!({"password": "nope nope nope nope"})).is_err());
+    let r = call(&s, "rotate_key", json!({"password": PW})).unwrap();
+    let rec = r["recovery_key"].as_str().unwrap().to_string();
+    assert!(rec.len() > 40);
+    call(&s, "lock", json!({})).unwrap();
+    call(&s, "unlock", json!({"recovery": rec})).unwrap();
+    assert_eq!(
+        call(&s, "get_note", json!({"id": n})).unwrap()["body"],
+        "me"
+    );
+}
+
+#[test]
 fn paths_only_come_from_the_host_never_from_the_ui() {
     let (d, s) = setup();
     call(&s, "create_vault", json!({"password": PW})).unwrap();

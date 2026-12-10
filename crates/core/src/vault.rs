@@ -12,10 +12,11 @@
 
 use crate::crypto::{
     self, b64d, b64e, hkdf, is_hex32, is_obj_name, normalize_password, random_bytes, Kdf,
-    KdfParams, KDF_DEFAULT, TYPE_FILE, TYPE_FOLDER, TYPE_NOTE, TYPE_REV, TYPE_STATE,
+    KdfParams, CHUNK_BYTES, KDF_DEFAULT, TYPE_CHUNK, TYPE_FILE, TYPE_FOLDER, TYPE_NOTE, TYPE_REV,
+    TYPE_STATE,
 };
 use crate::error::{cannot_unlock, corrupt, malformed, Result, VaultError};
-use crate::fsutil::{mkdir_private, read_capped, write_atomic};
+use crate::fsutil::{mkdir_private, read_capped, read_head, write_atomic};
 use crate::json::{canonical, get_bool, get_i64, get_str, vi, vs, JMap};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -26,7 +27,9 @@ use unicode_normalization::UnicodeNormalization;
 use zeroize::{Zeroize, Zeroizing};
 
 pub const FORMAT: &str = "ctrlaltnotes-vault";
-pub const VERSION: i64 = 1;
+/// Header version written for new vaults and after a master-key change. Version 1 headers
+/// (vaults made before) are read and kept as they are until the key is changed.
+pub const VERSION: i64 = 2;
 pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_NAME_CHARS: usize = 200;
 pub const STATE_ID: &str = "00000000000000000000000000000000";
@@ -36,6 +39,8 @@ const MAX_TREE_DEPTH: usize = 128;
 const MAX_NEW_DEPTH: usize = 64;
 /// Attachment data is base64 inside the object: at most this many characters.
 const MAX_FILE_DATA_CHARS: usize = 6 * 1024 * 1024;
+/// Parts of one attachment in format v2 (64 MiB).
+pub(crate) const MAX_CHUNKS: usize = 64;
 const FILE_MIMES: [&str; 6] = [
     "image/png",
     "image/jpeg",
@@ -69,6 +74,15 @@ pub struct Header {
     pub kdf: Kdf,
     pub wrap_pw: String,
     pub wrap_rec: String,
+    /// Version 2: how many times the master key was changed.
+    pub key_epoch: i64,
+    /// Version 2: the earlier master keys, sealed under the current one (empty: none).
+    pub prev_keys: String,
+}
+
+/// AAD for the earlier keys: bound to this vault and key epoch.
+fn prev_keys_aad(vault_id: &str, epoch: i64) -> Vec<u8> {
+    format!("ctrlaltnotes/v2/prev-keys/{vault_id}/{epoch}").into_bytes()
 }
 
 fn kdf_value(k: &Kdf) -> Value {
@@ -90,6 +104,10 @@ fn header_value(h: &Header) -> Value {
     m.insert("kdf".to_string(), kdf_value(&h.kdf));
     m.insert("wrap_pw".to_string(), vs(&h.wrap_pw));
     m.insert("wrap_rec".to_string(), vs(&h.wrap_rec));
+    if h.version >= 2 {
+        m.insert("key_epoch".to_string(), vi(h.key_epoch));
+        m.insert("prev_keys".to_string(), vs(&h.prev_keys));
+    }
     Value::Object(m)
 }
 
@@ -120,6 +138,10 @@ fn header_aad(h: &Header, label: &[u8]) -> Vec<u8> {
     m.insert("vault_id".to_string(), vs(&h.vault_id));
     m.insert("header_rev".to_string(), vi(h.header_rev));
     m.insert("kdf".to_string(), kdf_value(&h.kdf));
+    if h.version >= 2 {
+        m.insert("key_epoch".to_string(), vi(h.key_epoch));
+        m.insert("prev_keys".to_string(), vs(&h.prev_keys));
+    }
     let mut out = canonical(&Value::Object(m));
     out.extend_from_slice(label);
     out
@@ -132,9 +154,21 @@ pub fn parse_header(raw: &[u8]) -> Result<Header> {
     }
     let v: Value = serde_json::from_slice(raw).map_err(|_| bad())?;
     let m = v.as_object().ok_or_else(bad)?;
-    if get_str(m, "format") != Some(FORMAT) || get_i64(m, "version") != Some(VERSION) {
+    let version = get_i64(m, "version").unwrap_or(0);
+    if get_str(m, "format") != Some(FORMAT) || !(1..=VERSION).contains(&version) {
         return Err(VaultError::other("unsupported vault"));
     }
+    let (key_epoch, prev_keys) = if version >= 2 {
+        let e = get_i64(m, "key_epoch").ok_or_else(bad)?;
+        let p = get_str(m, "prev_keys").ok_or_else(bad)?;
+        if !(0..=1_000_000).contains(&e) || p.len() > 1024 || (p.is_empty() != (e == 0)) {
+            return Err(bad());
+        }
+        b64d(p)?;
+        (e, p.to_string())
+    } else {
+        (0, String::new())
+    };
     let vault_id = get_str(m, "vault_id").ok_or_else(bad)?;
     if !is_hex32(vault_id) {
         return Err(bad());
@@ -161,7 +195,7 @@ pub fn parse_header(raw: &[u8]) -> Result<Header> {
     b64d(wrap_rec)?;
     Ok(Header {
         format: FORMAT.to_string(),
-        version: VERSION,
+        version,
         vault_id: vault_id.to_string(),
         header_rev,
         kdf: Kdf {
@@ -173,6 +207,8 @@ pub fn parse_header(raw: &[u8]) -> Result<Header> {
         },
         wrap_pw: wrap_pw.to_string(),
         wrap_rec: wrap_rec.to_string(),
+        key_epoch,
+        prev_keys,
     })
 }
 
@@ -254,6 +290,14 @@ fn unwrap_with(
     Err(cannot_unlock())
 }
 
+/// Which header version, key epoch and earlier keys a new header carries.
+struct KeyInfo {
+    version: i64,
+    key_epoch: i64,
+    prev_keys: String,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_header(
     vault_id: &str,
     rev: i64,
@@ -261,6 +305,7 @@ fn build_header(
     mk: &[u8],
     password: &str,
     rec_raw: &[u8],
+    ki: KeyInfo,
 ) -> Result<Header> {
     let kdf = Kdf {
         alg: "argon2id".to_string(),
@@ -272,12 +317,14 @@ fn build_header(
     kdf.params()?; // validate (floor / ceiling) before spending time on Argon2
     let mut h = Header {
         format: FORMAT.to_string(),
-        version: VERSION,
+        version: ki.version,
         vault_id: vault_id.to_string(),
         header_rev: rev,
         kdf,
         wrap_pw: String::new(),
         wrap_rec: String::new(),
+        key_epoch: ki.key_epoch,
+        prev_keys: ki.prev_keys,
     };
     let kek = crypto::derive_kek(password, &b64d(&h.kdf.salt)?, &h.kdf)?;
     h.wrap_pw = b64e(&crypto::wrap_key(&kek[..], mk, &header_aad(&h, b"pw"))?);
@@ -318,6 +365,11 @@ pub struct Obj {
     pub locked: Option<String>,
     /// Files: detected media type.
     pub mime: Option<String>,
+    /// Files in format v2: the ids of the parts holding the bytes, in order (`body` is then
+    /// `None`). Kept in a tombstone, so every device can remove the parts.
+    pub chunks: Option<Vec<String>>,
+    /// Files in format v2: the number of bytes (0 in a tombstone).
+    pub size: i64,
     /// Saved versions and attachments are kept on disk, not in memory: `body` is then `None`
     /// and this holds what the rest of the code needs without reading the file again.
     pub(crate) stub: Option<Stub>,
@@ -348,13 +400,18 @@ pub(crate) fn text_fp(o: &Obj) -> String {
         return s.text_fp.clone();
     }
     let opt = |x: &Option<String>| x.clone().unwrap_or_default();
-    fp(&[
-        &opt(&o.title),
-        &opt(&o.body),
-        &opt(&o.name),
-        &opt(&o.locked),
-        &opt(&o.mime),
-    ])
+    let mut parts = vec![
+        opt(&o.title),
+        opt(&o.body),
+        opt(&o.name),
+        opt(&o.locked),
+        opt(&o.mime),
+    ];
+    // only format v2 files have parts, so every other fingerprint stays as it was
+    if let Some(c) = &o.chunks {
+        parts.push(format!("{}:{}", o.size, c.join(",")));
+    }
+    fp(&parts.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 /// Same body? Works when either side is a stub (compares the fingerprints instead).
@@ -423,6 +480,13 @@ impl Obj {
         if let Some(t) = &self.mime {
             m.insert("mime".to_string(), vs(t));
         }
+        if let Some(c) = &self.chunks {
+            m.insert(
+                "chunks".to_string(),
+                Value::Array(c.iter().map(|x| vs(x)).collect()),
+            );
+            m.insert("size".to_string(), vi(self.size));
+        }
         m.insert("deleted".to_string(), Value::Bool(self.deleted));
         m.insert("created".to_string(), vi(self.created));
         m.insert("modified".to_string(), vi(self.modified));
@@ -453,6 +517,7 @@ impl Obj {
         };
         let name_ok = |s: &str| s.chars().count() <= MAX_NAME_CHARS;
         let (mut title, mut body, mut name, mut mime) = (None, None, None, None);
+        let (mut chunks, mut size): (Option<Vec<String>>, i64) = (None, 0);
         let deleted = get_bool(m, "deleted").ok_or_else(corrupt)?;
         // optional flags: absent = false / 0; present must have the right type
         let flag = |k: &str| match m.get(k) {
@@ -495,14 +560,43 @@ impl Obj {
             }
             _ => {
                 let n = get_str(m, "name").ok_or_else(corrupt)?;
-                let d = get_str(m, "data").ok_or_else(corrupt)?;
                 let t = get_str(m, "mime").ok_or_else(corrupt)?;
                 let t_ok = FILE_MIMES.contains(&t) || (deleted && t.is_empty());
-                if !name_ok(n) || d.len() > MAX_FILE_DATA_CHARS || !t_ok {
+                if !name_ok(n) || !t_ok {
                     return Err(corrupt());
                 }
+                match (m.get("chunks"), m.get("data")) {
+                    // format v2: the bytes are in separate parts
+                    (Some(Value::Array(c)), None) => {
+                        let ids: Vec<String> = c
+                            .iter()
+                            .map(|x| x.as_str().filter(|x| is_hex32(x)).map(String::from))
+                            .collect::<Option<_>>()
+                            .ok_or_else(corrupt)?;
+                        let sz = get_i64(m, "size").ok_or_else(corrupt)?;
+                        let fits = |n: usize| {
+                            sz > (n as i64 - 1) * CHUNK_BYTES as i64
+                                && sz <= n as i64 * CHUNK_BYTES as i64
+                        };
+                        let ok = ids.len() <= MAX_CHUNKS
+                            && if deleted {
+                                sz == 0
+                            } else {
+                                !ids.is_empty() && fits(ids.len())
+                            };
+                        if !ok || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+                            return Err(corrupt());
+                        }
+                        chunks = Some(ids);
+                        size = sz;
+                    }
+                    // format v1: base64 bytes inside the object
+                    (None, Some(Value::String(d))) if d.len() <= MAX_FILE_DATA_CHARS => {
+                        body = Some(d.to_string());
+                    }
+                    _ => return Err(corrupt()),
+                }
                 name = Some(n.to_string());
-                body = Some(d.to_string());
                 mime = Some(t.to_string());
             }
         }
@@ -540,6 +634,8 @@ impl Obj {
             trashed,
             locked,
             mime,
+            chunks,
+            size,
             stub: None,
         })
     }
@@ -579,6 +675,8 @@ impl Obj {
             trashed: 0,
             locked: None,
             mime: None,
+            chunks: None,
+            size: 0,
             stub: None,
         }
     }
@@ -602,14 +700,46 @@ fn clean_name(name: &str, what: &str) -> Result<String> {
     })
 }
 
-/// Authenticate + decrypt + validate object bytes whose file name stem is `stem`.
-pub(crate) fn parse_with_key(key: &[u8], stem: &str, data: &[u8]) -> Result<Obj> {
-    let (typ, oid, val) = crypto::open_sealed(key, data)?;
-    // anti file-swap / rename: the id inside the AEAD-protected header must match the name
-    if typ == TYPE_STATE || stem != oid {
-        return Err(corrupt());
+/// Authenticate + decrypt + validate object bytes whose file name stem is `stem`, with the
+/// first of `keys` that opens them. Also says whether that was an earlier key.
+pub(crate) fn parse_with_keys(
+    keys: &[Zeroizing<[u8; 32]>],
+    stem: &str,
+    data: &[u8],
+) -> Result<(Obj, bool)> {
+    for (i, k) in keys.iter().enumerate() {
+        if let Ok((typ, oid, val)) = crypto::open_sealed(&k[..], data) {
+            // anti file-swap / rename: the id inside the AEAD-protected header must match
+            if typ == TYPE_STATE || stem != oid {
+                return Err(corrupt());
+            }
+            return Ok((Obj::from_value(&val, typ, &oid)?, i > 0));
+        }
     }
-    Obj::from_value(&val, typ, &oid)
+    Err(corrupt())
+}
+
+/// One attachment part, opened with the first of `keys` that opens it.
+pub(crate) fn open_chunk_with_keys(
+    keys: &[Zeroizing<[u8; 32]>],
+    id: &str,
+    data: &[u8],
+) -> Result<Zeroizing<Vec<u8>>> {
+    keys.iter()
+        .find_map(|k| crypto::open_chunk(&k[..], id, data).ok())
+        .ok_or_else(corrupt)
+}
+
+/// The earlier master keys a header carries, opened with its current key `mk`.
+fn header_prev_keys(h: &Header, mk: &[u8]) -> Result<Vec<Zeroizing<[u8; 32]>>> {
+    if h.prev_keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    crypto::open_prev_keys(
+        mk,
+        &b64d(&h.prev_keys)?,
+        &prev_keys_aad(&h.vault_id, h.key_epoch),
+    )
 }
 
 // ---------------------------------------------------------------- device-local sync state
@@ -630,6 +760,9 @@ pub(crate) struct SyncState {
     pub seen: BTreeMap<String, (i64, i64, i64, i64)>,
     /// When sync last read every file (ms). At least once a day it reads them all again.
     pub full_check: i64,
+    /// Attachment parts replaced by new ones (after a key change): removed from the sync
+    /// folder at the next sync.
+    pub retired_chunks: Vec<String>,
 }
 
 impl SyncState {
@@ -660,6 +793,10 @@ impl SyncState {
         }
         m.insert("seen".to_string(), Value::Object(sn));
         m.insert("full_check".to_string(), vi(self.full_check));
+        m.insert(
+            "retired_chunks".to_string(),
+            Value::Array(self.retired_chunks.iter().map(|x| vs(x)).collect()),
+        );
         Value::Object(m)
     }
 
@@ -718,6 +855,13 @@ impl SyncState {
             }
         }
         st.full_check = m.get("full_check").and_then(|x| x.as_i64()).unwrap_or(0);
+        if let Some(r) = m.get("retired_chunks").and_then(|r| r.as_array()) {
+            st.retired_chunks = r
+                .iter()
+                .filter_map(|x| x.as_str().filter(|x| is_hex32(x)).map(String::from))
+                .take(100_000)
+                .collect();
+        }
         st
     }
 }
@@ -792,6 +936,14 @@ pub struct Vault {
     new_recovery: Option<String>,
     /// Keys of locked notes opened with their password in this session (memory only).
     pub(crate) note_keys: HashMap<String, crypto::NoteKey>,
+    /// Ids of the attachment parts (format v2) in the objects folder. They are not decrypted
+    /// at unlock: only when the attachment is opened, exported or synced.
+    pub(crate) chunk_ids: HashSet<String>,
+    /// Earlier master keys (newest first), from the header: objects written before the key
+    /// was changed, and not yet written again, open with one of them.
+    pub(crate) old_keys: Vec<Zeroizing<[u8; 32]>>,
+    /// Objects found under an earlier key at the last reload (written again by `reseal_old`).
+    old_key_ids: Vec<String>,
 }
 
 impl Vault {
@@ -809,7 +961,11 @@ impl Vault {
             objs: BTreeMap::new(),
             new_recovery: None,
             note_keys: HashMap::new(),
+            chunk_ids: HashSet::new(),
+            old_keys: Vec::new(),
+            old_key_ids: Vec::new(),
         };
+        v.old_keys = header_prev_keys(&v.header, &v.key()?[..])?;
         v.load_state()?;
         if !root.join("state.can").exists() {
             // Always keep a device-local file sealed under the master key: it is never synced,
@@ -817,6 +973,8 @@ impl Vault {
             v.save_state()?;
         }
         v.reload()?;
+        v.reseal_old()?;
+        v.upgrade_attachments()?;
         Ok(v)
     }
 
@@ -838,6 +996,11 @@ impl Vault {
             &mk[..],
             password,
             &rec_raw[..],
+            KeyInfo {
+                version: VERSION,
+                key_epoch: 0,
+                prev_keys: String::new(),
+            },
         )?;
         write_atomic(&path.join("vault.json"), &header_bytes(&header))?;
         let v = Vault::open_with_key(path, mk, header)?;
@@ -863,10 +1026,14 @@ impl Vault {
                         // uses. A header that authenticates but carries another key (a crafted
                         // multi-key wrap) would otherwise hide every note and make new notes
                         // readable by whoever wrote it.
+                        // A key change made elsewhere is adopted only if the new header carries,
+                        // sealed under its new key, a key that opens this device's data: whoever
+                        // wrote it had the vault's key already.
                         if let Ok(k) = unwrap_with(&ph, password, recovery_key).and_then(|k| {
-                            key_opens_local(path, &k[..])
-                                .then_some(k)
-                                .ok_or_else(cannot_unlock)
+                            let ok = key_opens_local(path, &k[..])
+                                || header_prev_keys(&ph, &k[..])
+                                    .is_ok_and(|p| p.iter().any(|o| key_opens_local(path, &o[..])));
+                            ok.then_some(k).ok_or_else(cannot_unlock)
                         }) {
                             write_atomic(&path.join("vault.json"), &header_bytes(&ph))?;
                             let _ = fs::remove_file(&pending);
@@ -990,6 +1157,12 @@ impl Vault {
             &key[..],
             new_password,
             &rec_raw[..],
+            // a password change keeps the header version and the keys as they are
+            KeyInfo {
+                version: self.header.version,
+                key_epoch: self.header.key_epoch,
+                prev_keys: self.header.prev_keys.clone(),
+            },
         )?;
         write_atomic(&self.root.join("vault.json"), &header_bytes(&new))?;
         // A password change is usually a response to a suspected leak: drop every quick-unlock
@@ -1000,6 +1173,121 @@ impl Vault {
         Ok(())
     }
 
+    /// Replace the master key: every object is written again under a new key, so a copy of
+    /// the old key (or of an old quick-unlock secret) no longer reads anything written from
+    /// now on. Needs the password; issues a new recovery key (shown once) and removes every
+    /// quick-unlock slot. Other devices adopt the new key at their next unlock after syncing:
+    /// the new header keeps the earlier keys, sealed under the new one, so everything stays
+    /// readable while devices catch up.
+    ///
+    /// Crash safety: the new header is written first. Until every object is written again,
+    /// the rest still opens with the earlier key it carries, and is written again at the
+    /// next unlock.
+    pub fn rotate_master_key(&mut self, password: &str, kdf: Option<KdfParams>) -> Result<()> {
+        let old = self.key()?;
+        unwrap_with(&self.header, Some(password), None)?; // proves possession of the password
+        let mut prev = vec![old];
+        prev.extend(self.old_keys.iter().cloned());
+        prev.truncate(crypto::MAX_PREV_KEYS);
+        let mk = Zeroizing::new(random_bytes::<32>());
+        let epoch = self.header.key_epoch + 1;
+        let sealed =
+            crypto::seal_prev_keys(&mk[..], &prev, &prev_keys_aad(&self.header.vault_id, epoch))?;
+        let rec_raw = Zeroizing::new(random_bytes::<32>());
+        let kp = match kdf {
+            Some(k) => k,
+            None => self.header.kdf.params()?,
+        };
+        let new = build_header(
+            &self.header.vault_id,
+            self.header.header_rev + 1,
+            kp,
+            &mk[..],
+            password,
+            &rec_raw[..],
+            KeyInfo {
+                version: VERSION,
+                key_epoch: epoch,
+                prev_keys: b64e(&sealed),
+            },
+        )?;
+        write_atomic(&self.root.join("vault.json"), &header_bytes(&new))?;
+        crate::quick::remove(&self.root)?;
+        self.header = new;
+        self.mk = Some(mk);
+        self.old_keys = prev;
+        self.new_recovery = Some(fmt_recovery(&rec_raw[..]));
+        self.save_state()?;
+        // attachments: their parts are written again under new ids (parts never change),
+        // and the old parts are removed here and, at the next sync, in the sync folder
+        let files: Vec<String> = self
+            .objs
+            .values()
+            .filter(|o| o.kind == "file" && !o.deleted)
+            .map(|o| o.id.clone())
+            .collect();
+        for id in files {
+            self.rewrite_attachment(&id)?;
+        }
+        let all: Vec<String> = self.objs.keys().cloned().collect();
+        self.reseal(&all)
+    }
+
+    /// Store an attachment's bytes again as new parts under the current key (format v1
+    /// attachments become format v2). The old parts are retired.
+    fn rewrite_attachment(&mut self, id: &str) -> Result<()> {
+        let Some(o) = self.objs.get(id).cloned() else {
+            return Ok(());
+        };
+        let data = self.attachment_bytes(&o, usize::MAX)?;
+        let mut n = self.full(id)?;
+        let old = n.chunks.take().unwrap_or_default();
+        n.size = data.len() as i64;
+        n.chunks = Some(self.write_chunks(&data)?);
+        n.body = None;
+        self.put_keep_modified(n)?;
+        self.remove_chunks(&old);
+        self.state.retired_chunks.extend(old);
+        self.save_state()
+    }
+
+    /// Write objects again under the current key (same content, new clock so every device
+    /// takes the new copy; the modification time shown stays as it was).
+    fn reseal(&mut self, ids: &[String]) -> Result<()> {
+        for id in ids {
+            if self.objs.contains_key(id) {
+                let o = self.full(id)?;
+                self.put_keep_modified(o)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Objects still under an earlier key after an interrupted key change, or written by a
+    /// device that had not adopted the new key yet: write them again under the current one.
+    fn reseal_old(&mut self) -> Result<()> {
+        let ids = std::mem::take(&mut self.old_key_ids);
+        self.reseal(&ids)
+    }
+
+    /// In a version 2 vault (which older app versions cannot open anyway), store format v1
+    /// attachments (base64 inside the object) as raw parts.
+    fn upgrade_attachments(&mut self) -> Result<()> {
+        if self.header.version < 2 {
+            return Ok(());
+        }
+        let v1: Vec<String> = self
+            .objs
+            .values()
+            .filter(|o| o.kind == "file" && !o.deleted && o.chunks.is_none())
+            .map(|o| o.id.clone())
+            .collect();
+        for id in v1 {
+            self.rewrite_attachment(&id)?;
+        }
+        Ok(())
+    }
+
     /// Recovery key issued by the last `change_password` (show once, then discard).
     pub fn new_recovery_key(&self) -> Option<&str> {
         self.new_recovery.as_deref()
@@ -1007,14 +1295,19 @@ impl Vault {
 
     // ------------------------------------------------------------ persistence
     fn load_state(&mut self) -> Result<()> {
-        let key = self.key()?;
+        let keys = self.all_keys()?;
         let p = self.root.join("state.can");
         let mut st = SyncState::default();
+        let mut old = false;
         if p.exists() {
             if let Ok(data) = read_capped(&p, crypto::MAX_FILE_BYTES) {
-                if let Ok((typ, oid, val)) = crypto::open_sealed(&key[..], &data) {
-                    if typ == TYPE_STATE && oid == STATE_ID {
-                        st = SyncState::from_value(&val);
+                for (i, k) in keys.iter().enumerate() {
+                    if let Ok((typ, oid, val)) = crypto::open_sealed(&k[..], &data) {
+                        if typ == TYPE_STATE && oid == STATE_ID {
+                            st = SyncState::from_value(&val);
+                            old = i > 0;
+                        }
+                        break;
                     }
                 }
             }
@@ -1023,6 +1316,9 @@ impl Vault {
             st.device_id = hex::encode(random_bytes::<4>());
         }
         self.state = st;
+        if old {
+            self.save_state()?; // seal it under the current key
+        }
         Ok(())
     }
 
@@ -1034,21 +1330,34 @@ impl Vault {
 
     /// Authenticate + decrypt + validate one object file.
     pub fn read_object_file(&self, path: &Path) -> Result<Obj> {
+        Ok(self.read_object_file_keys(path)?.0)
+    }
+
+    fn read_object_file_keys(&self, path: &Path) -> Result<(Obj, bool)> {
         let data = read_capped(path, crypto::MAX_FILE_BYTES)?;
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        self.parse_object_bytes(stem, &data)
+        parse_with_keys(&self.all_keys()?, stem, &data)
     }
 
     /// Authenticate + decrypt + validate already-loaded object bytes whose file name stem is
     /// `stem`. Sync uses this so the bytes it verifies are exactly the bytes it later copies.
     pub fn parse_object_bytes(&self, stem: &str, data: &[u8]) -> Result<Obj> {
-        parse_with_key(&self.key()?[..], stem, data)
+        Ok(parse_with_keys(&self.all_keys()?, stem, data)?.0)
+    }
+
+    /// The current master key, then the earlier ones.
+    pub(crate) fn all_keys(&self) -> Result<Vec<Zeroizing<[u8; 32]>>> {
+        let mut v = vec![self.key()?];
+        v.extend(self.old_keys.iter().cloned());
+        Ok(v)
     }
 
     /// (Re)load all objects from disk. Returns the names of unreadable files.
     pub fn reload(&mut self) -> Result<Vec<String>> {
         self.key()?;
         self.objs.clear();
+        self.chunk_ids.clear();
+        self.old_key_ids.clear();
         let mut bad = Vec::new();
         let dir = self.objects_dir();
         if dir.is_dir() {
@@ -1061,8 +1370,17 @@ impl Vault {
                 if !is_obj_name(&n) {
                     continue;
                 }
-                match self.read_object_file(&dir.join(&n)) {
-                    Ok(mut o) => {
+                // attachment parts are only listed here, never decrypted at unlock
+                let head = read_head(&dir.join(&n), 5).unwrap_or_default();
+                if crypto::sealed_type(&head) == Some(TYPE_CHUNK) {
+                    self.chunk_ids.insert(n[..32].to_string());
+                    continue;
+                }
+                match self.read_object_file_keys(&dir.join(&n)) {
+                    Ok((mut o, old)) => {
+                        if old {
+                            self.old_key_ids.push(o.id.clone());
+                        }
                         stub_out(&mut o);
                         self.objs.insert(o.id.clone(), o);
                     }
@@ -1071,6 +1389,61 @@ impl Vault {
             }
         }
         Ok(bad)
+    }
+
+    /// Write an attachment's bytes as sealed parts (format v2). Returns the part ids.
+    pub(crate) fn write_chunks(&mut self, data: &[u8]) -> Result<Vec<String>> {
+        let key = self.key()?;
+        if data.is_empty() || data.len() > MAX_CHUNKS * CHUNK_BYTES {
+            return Err(VaultError::other("file too large"));
+        }
+        let mut ids = Vec::new();
+        for part in data.chunks(CHUNK_BYTES) {
+            let id = hex::encode(random_bytes::<16>());
+            self.store_raw(&id, &crypto::seal_chunk(&key[..], &id, part)?)?;
+            self.chunk_ids.insert(id.clone());
+            ids.push(id);
+        }
+        Ok(ids)
+    }
+
+    /// The bytes of an attachment, from its parts (format v2) or from the object (format v1).
+    pub(crate) fn attachment_bytes(&self, o: &Obj, cap: usize) -> Result<Vec<u8>> {
+        match &o.chunks {
+            Some(ids) => {
+                let keys = self.all_keys()?;
+                if o.size as usize > cap {
+                    return Err(VaultError::other("attachment too large"));
+                }
+                let mut out = Vec::with_capacity(o.size as usize);
+                for id in ids {
+                    let raw = self.object_bytes(id)?;
+                    out.extend_from_slice(&open_chunk_with_keys(&keys, id, &raw)?);
+                }
+                if out.len() as i64 != o.size {
+                    return Err(corrupt());
+                }
+                Ok(out)
+            }
+            None => {
+                let full = self.full(&o.id)?;
+                let data =
+                    crypto::b64d_max(full.body.as_deref().unwrap_or(""), MAX_FILE_DATA_CHARS)?;
+                if data.len() > cap {
+                    return Err(VaultError::other("attachment too large"));
+                }
+                Ok(data)
+            }
+        }
+    }
+
+    /// Remove attachment parts from this device's objects folder (best effort).
+    pub(crate) fn remove_chunks(&mut self, ids: &[String]) {
+        for id in ids {
+            if is_hex32(id) && self.chunk_ids.remove(id) {
+                let _ = fs::remove_file(self.objects_dir().join(format!("{id}.can")));
+            }
+        }
     }
 
     /// Take an object sync just copied from the sync folder (already authenticated).
@@ -1150,7 +1523,16 @@ impl Vault {
         Ok(f)
     }
 
-    fn put(&mut self, mut o: Obj) -> Result<Obj> {
+    /// `put` that keeps the modification time (the object is written again, not edited).
+    fn put_keep_modified(&mut self, o: Obj) -> Result<Obj> {
+        self.put_with(o, true)
+    }
+
+    fn put(&mut self, o: Obj) -> Result<Obj> {
+        self.put_with(o, false)
+    }
+
+    fn put_with(&mut self, mut o: Obj, keep_modified: bool) -> Result<Obj> {
         let key = self.key()?; // refuse (error) when locked, before touching any state
         if o.deleted {
             o.stub = None;
@@ -1160,7 +1542,9 @@ impl Vault {
             o.stub = None;
         }
         o.hlc = self.tick();
-        o.modified = o.hlc.0;
+        if !keep_modified {
+            o.modified = o.hlc.0;
+        }
         let sealed = crypto::seal(&key[..], o.typ(), &o.id, &o.to_value())?;
         self.store_raw(&o.id, &sealed)?;
         let mut kept = o.clone();
@@ -1351,18 +1735,22 @@ impl Vault {
             if t.stub.take().is_some() {
                 t.body = Some(String::new());
             }
-            // wipe every content field; only the id, kind, parent and clock remain
+            // wipe every content field; only the id, kind, parent and clock remain (and the
+            // ids of an attachment's parts, so every device removes them)
             for f in [&mut t.body, &mut t.title, &mut t.name, &mut t.mime] {
                 if f.is_some() {
                     *f = Some(String::new());
                 }
             }
+            t.size = 0;
             t.locked = None;
             t.pinned = false;
             t.favorite = false;
             t.archived = false;
             self.note_keys.remove(&i);
+            let parts = t.chunks.clone().unwrap_or_default();
             self.put(t)?;
+            self.remove_chunks(&parts);
         }
         Ok(())
     }
@@ -1597,8 +1985,7 @@ impl Vault {
                 a.mime.as_deref().unwrap_or(""),
             );
             let fname = format!("{}{ext}", safe_name(&stem, &ext, None, &mut inner));
-            let full = self.full(&a.id)?;
-            let data = crypto::b64d_max(full.body.as_deref().unwrap_or(""), MAX_FILE_DATA_CHARS)?;
+            let data = self.attachment_bytes(a, usize::MAX)?;
             body = body.replace(
                 &format!("attachment:{}", a.id),
                 &format!("{}/{}", url_path(&folder), url_path(&fname)),
@@ -1888,6 +2275,11 @@ impl Vault {
             &mk,
             password,
             &rec,
+            KeyInfo {
+                version: self.header.version,
+                key_epoch: self.header.key_epoch,
+                prev_keys: self.header.prev_keys.clone(),
+            },
         )
         .expect("header");
         header_bytes(&h)

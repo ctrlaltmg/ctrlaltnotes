@@ -9,7 +9,7 @@
 //! never read for them.
 
 use super::{clean_name, now_ms, NoteEntry, Obj, Vault, MAX_NAME_CHARS};
-use crate::crypto::{self, b64d_max, b64e, random_bytes, KDF_DEFAULT};
+use crate::crypto::{self, random_bytes, KDF_DEFAULT};
 use crate::error::{Result, VaultError};
 use crate::import::{self, ImportedNote};
 use crate::knowledge::{self, link_key};
@@ -386,7 +386,9 @@ impl Vault {
         )?;
         f.name = Some(name.clone());
         f.mime = Some(kind.mime().to_string());
-        f.body = Some(b64e(&clean));
+        f.size = clean.len() as i64;
+        // the parts first: a file object never points at parts that are not written yet
+        f.chunks = Some(self.write_chunks(&clean)?);
         self.put(f)?;
         Ok(AttachmentEntry {
             id,
@@ -399,12 +401,9 @@ impl Vault {
     /// (name, media type, bytes) of an attachment.
     pub fn get_attachment(&self, id: &str) -> Result<(String, String, Vec<u8>)> {
         self.key()?;
-        match self.objs.get(id).map(|_| self.full(id)).transpose()? {
+        match self.objs.get(id) {
             Some(o) if o.kind == "file" && !o.deleted => {
-                let data = b64d_max(o.body.as_deref().unwrap_or(""), 6 * 1024 * 1024)?;
-                if data.len() > MAX_ATTACHMENT_BYTES {
-                    return Err(VaultError::other("attachment too large"));
-                }
+                let data = self.attachment_bytes(o, MAX_ATTACHMENT_BYTES)?;
                 Ok((
                     o.name.clone().unwrap_or_default(),
                     o.mime.clone().unwrap_or_default(),
@@ -425,9 +424,10 @@ impl Vault {
                 id: o.id.clone(),
                 name: o.name.clone().unwrap_or_default(),
                 mime: o.mime.clone().unwrap_or_default(),
-                bytes: match &o.stub {
-                    Some(s) => s.size,
-                    None => o.body.as_deref().map(|b| b.len() * 3 / 4).unwrap_or(0),
+                bytes: match (&o.stub, &o.chunks) {
+                    (_, Some(_)) => o.size as usize,
+                    (Some(s), None) => s.size,
+                    (None, None) => o.body.as_deref().map(|b| b.len() * 3 / 4).unwrap_or(0),
                 },
             })
             .collect();

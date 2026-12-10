@@ -20,6 +20,10 @@ order: 15
 * **A password change does not rotate the master key.** Someone holding an old `vault.json` plus the old password (or the recovery key) can still open the vault. After a leak, create a new vault and move the notes.
 * A file in the sync folder that is damaged or replaced while keeping its exact size and modification time is found by the daily full check, not by the next sync. It is never used in the meantime.
 * A sync in its read phase holds a copy of the master key (wiped when the phase ends), so locking the vault during a slow sync removes the key from the vault at once but this copy only when the read finishes; nothing is merged after the lock.
+* **Update every device** before replacing the master key or creating a new vault with 0.1.0-alpha.4: older app versions cannot read a version 2 header or format v2 attachments (they stop syncing with an error instead of damaging anything).
+* Attachment parts are authenticated when used, not at unlock or in the daily full sync check: a damaged part in the sync folder is found when the attachment is opened, exported or copied.
+* Attachments are still limited to 4 MiB: the format allows 64 MiB, but the interface and the web host send an attachment in one request.
+* Until every device has unlocked once after a key replacement, files a not-yet-switched device writes are under the earlier key; they are written again under the new key when a switched device unlocks.
 * **Plaintext may remain in process memory** after lock (no `mlock`, ordinary Rust strings). Saved versions and attachments are not kept in memory after unlock: they are decrypted from disk each time one is opened, and dropped afterwards. Core dumps are turned off on macOS and Linux; on Windows a crash report can still include memory.
 * A corrupt or hostile file in the sync folder is **reported and skipped**; sync repairs the header only when the garbage is newer and implausible.
 * The web launch token is the only credential once unlocked. Windows exclusive port binding is not used.

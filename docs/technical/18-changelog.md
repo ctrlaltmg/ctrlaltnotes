@@ -7,6 +7,8 @@ order: 18
 
 ## Unreleased
 
+* **Format v2.** Attachments are stored as raw encrypted parts of at most 1 MiB instead of base64 text inside one object (about a quarter smaller on disk and in the cloud), are never decrypted at unlock, and sync before the attachment that names them. New vaults use header version 2.
+* **Replace the encryption key** (Settings → Encryption key): every note, version and attachment is encrypted again under a new master key, with a new recovery key. Other devices switch at their next unlock after syncing; the new header proves it was made by someone who had the old key. **Update every device first**: older versions cannot read version 2 vaults.
 * The app stays responsive during sync: reading and checking the sync folder or bundle now runs without holding the app's lock, which is taken only to plan the sync and to merge the result. Edits made meanwhile are merged as usual.
 * Command contract: every command and the type of every argument are declared in one table (`contract.rs`) and checked before any command runs. Tests keep it in step with the interface, the dispatcher and the API reference; they already found that the desktop save dialog's file name was not declared.
 * Faster sync: files in the sync folder that did not change since the last sync are no longer read and decrypted again (size, time and clock remembered in the sealed `state.can`). Every file is still read in full at least once a day. Sync no longer re-reads the whole local vault after each run. `sync_now` reports the skipped files as `unchanged`.

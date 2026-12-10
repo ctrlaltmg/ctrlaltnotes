@@ -715,6 +715,22 @@ impl Service {
                 g.vault = None;
                 Ok(ok())
             }
+            "rotate_key" => {
+                Self::vault_mut(g)?; // must be unlocked
+                if g.syncing {
+                    return Err(ApiError::Bad("wait for the sync to finish".to_string()));
+                }
+                // the password is a guess here too: same throttle as unlocking
+                Self::check_throttle(g)?;
+                let r = Self::vault_mut(g)?.rotate_master_key(req_str(a, "password")?, None);
+                Self::record_unlock_result(g, &r);
+                r?;
+                let rec = Self::vault_mut(g)?
+                    .new_recovery_key()
+                    .unwrap_or("")
+                    .to_string();
+                Ok(obj(vec![("recovery_key", vs(&rec))]))
+            }
             "change_password" => {
                 Self::vault_mut(g)?; // must be unlocked
                 let new = req_str(a, "new")?;

@@ -41,6 +41,7 @@ HTTP status codes: 200, 400 (bad request), 401 (token), 403 (host/origin), 404, 
 | `join_vault` | `kind` (`folder`/`bundle`), `password`; path from native dialog | `{ok}` (desktop only) |
 | `lock` | none | `{ok}` |
 | `change_password` | `old`, `new` | `{recovery_key}` (new); throttled; removes the quick slot |
+| `rotate_key` | `password` | `{recovery_key}` (new); replaces the master key and writes every object again; throttled; removes the quick slot; refused while a sync runs |
 | `open_vault_folder` | none; path from native dialog | `{ok}` (desktop only, vault must be locked). Folder must be absolute, a real directory (not a symlink), and either contain `vault.json` or be empty (dot-files ignored). The current sync target is refused. Locks, loads that vault's own settings and sync target, remembers the choice. Does **not** reset the unlock throttle |
 | `use_default_vault` | none | `{ok}` (desktop only, vault must be locked); back to the host's default vault folder |
 

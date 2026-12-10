@@ -102,6 +102,7 @@ pub const COMMANDS: &[Command] = &[
     c("use_default_vault", &[]),
     c("lock", &[]),
     c("change_password", &[req("old", Str), req("new", Str)]),
+    c("rotate_key", &[req("password", Str)]),
     c("tree", &[]),
     c("get_note", &[req("id", Id)]),
     c(

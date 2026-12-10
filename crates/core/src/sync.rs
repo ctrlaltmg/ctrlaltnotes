@@ -14,12 +14,12 @@
 //! Unreadable / tampered / foreign remote files are reported and skipped: never trusted and
 //! never overwritten.
 
-use crate::crypto::{is_obj_name, MAX_FILE_BYTES};
+use crate::crypto::{is_obj_name, sealed_type, MAX_FILE_BYTES, TYPE_CHUNK};
 use crate::error::{Result, VaultError};
-use crate::fsutil::{mkdir_private, read_capped, write_atomic};
+use crate::fsutil::{mkdir_private, read_capped, read_head, write_atomic};
 use crate::vault::{
-    body_eq, fp, header_bytes, now_ms, parse_header, parse_with_key, pending_acceptable, text_fp,
-    Obj, Vault,
+    body_eq, fp, header_bytes, now_ms, open_chunk_with_keys, parse_header, parse_with_keys,
+    pending_acceptable, text_fp, Obj, Vault,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -113,13 +113,15 @@ pub(crate) fn sync_dir(vault: &mut Vault, remote_dir: &Path, cache: bool) -> Res
 /// sync (listing, reading and authenticating every changed file) can run without the vault,
 /// and so without the app's lock. Holds a copy of the master key, wiped on drop.
 pub struct SyncPlan {
-    key: Zeroizing<[u8; 32]>,
+    /// the current master key, then the earlier ones
+    keys: Vec<Zeroizing<[u8; 32]>>,
     vault_id: String,
     remote_dir: PathBuf,
     cache: bool,
     full: bool,
     seen: BTreeMap<String, (i64, i64, i64, i64)>,
     local_hlc: HashMap<String, (i64, i64)>,
+    local_chunks: HashSet<String>,
 }
 
 /// The sync folder as read in the first phase: every changed file, authenticated.
@@ -134,17 +136,21 @@ pub struct RemoteScan {
     blocked: HashSet<String>,
     errors: Vec<String>,
     ignored: Vec<String>,
+    /// attachment parts present in the sync folder (not read unless needed)
+    remote_chunks: HashSet<String>,
+    /// parts this device lacks that a remote attachment needs: authenticated bytes
+    pulled_chunks: Vec<(String, Vec<u8>)>,
 }
 
 /// Phase 1 (with the vault, quick): copy out what the read phase needs.
 pub fn plan_sync(vault: &Vault, remote_dir: &Path, cache: bool) -> Result<SyncPlan> {
-    let key = vault.key()?;
+    let keys = vault.all_keys()?;
     let dir_key = remote_dir.to_string_lossy();
     let full = !cache
         || vault.state.seen_dir != dir_key
         || now_ms() - vault.state.full_check > FULL_CHECK_MS;
     Ok(SyncPlan {
-        key,
+        keys,
         vault_id: vault.header.vault_id.clone(),
         remote_dir: remote_dir.to_path_buf(),
         cache,
@@ -159,6 +165,7 @@ pub fn plan_sync(vault: &Vault, remote_dir: &Path, cache: bool) -> Result<SyncPl
             .iter()
             .map(|(k, o)| (k.clone(), (o.hlc.0, o.hlc.1)))
             .collect(),
+        local_chunks: vault.chunk_ids.clone(),
     })
 }
 
@@ -179,6 +186,8 @@ pub fn scan_remote(plan: SyncPlan) -> Result<RemoteScan> {
         blocked: HashSet::new(),
         errors: Vec::new(),
         ignored: Vec::new(),
+        remote_chunks: HashSet::new(),
+        pulled_chunks: Vec::new(),
     };
     let mut names: Vec<String> = match fs::read_dir(&robj) {
         Ok(rd) => rd
@@ -196,6 +205,15 @@ pub fn scan_remote(plan: SyncPlan) -> Result<RemoteScan> {
         }
         let p = robj.join(&name);
         let stem = name[..32].to_string();
+        // attachment parts never change: one this device has is not read; a new one is only
+        // recognised by its header here, and read below if an attachment needs it
+        if scan.plan.local_chunks.contains(&stem)
+            || (!scan.plan.local_hlc.contains_key(&stem)
+                && read_head(&p, 5).is_ok_and(|h| sealed_type(&h) == Some(TYPE_CHUNK)))
+        {
+            scan.remote_chunks.insert(stem);
+            continue;
+        }
         if let Some(st) = file_stat(&p) {
             scan.stats.insert(stem.clone(), st);
             if let Some(&(sz, mt, w, c)) = scan.plan.seen.get(&stem) {
@@ -206,7 +224,7 @@ pub fn scan_remote(plan: SyncPlan) -> Result<RemoteScan> {
             }
         }
         match read_capped(&p, MAX_FILE_BYTES)
-            .and_then(|bytes| Ok((parse_with_key(&scan.plan.key[..], &stem, &bytes)?, bytes)))
+            .and_then(|bytes| Ok((parse_with_keys(&scan.plan.keys, &stem, &bytes)?.0, bytes)))
         {
             Ok((o, bytes)) => {
                 scan.remote_objs.insert(o.id.clone(), (o, bytes));
@@ -215,6 +233,26 @@ pub fn scan_remote(plan: SyncPlan) -> Result<RemoteScan> {
                 scan.errors.push(name);
                 scan.blocked.insert(stem);
             }
+        }
+    }
+    // parts of remote attachments that this device does not have yet
+    let wanted: Vec<String> = scan
+        .remote_objs
+        .values()
+        .filter(|(o, _)| !o.deleted)
+        .filter_map(|(o, _)| o.chunks.as_ref())
+        .flatten()
+        .filter(|c| !scan.plan.local_chunks.contains(*c) && scan.remote_chunks.contains(*c))
+        .cloned()
+        .collect();
+    for id in wanted {
+        let name = format!("{id}.can");
+        match read_capped(&robj.join(&name), MAX_FILE_BYTES).and_then(|b| {
+            open_chunk_with_keys(&scan.plan.keys, &id, &b)?;
+            Ok(b)
+        }) {
+            Ok(b) => scan.pulled_chunks.push((id, b)),
+            Err(_) => scan.errors.push(name),
         }
     }
     Ok(scan)
@@ -234,6 +272,8 @@ pub fn apply_sync(vault: &mut Vault, scan: RemoteScan) -> Result<SyncReport> {
         blocked,
         errors,
         ignored,
+        remote_chunks,
+        pulled_chunks,
     } = scan;
     if plan.vault_id != vault.header.vault_id {
         return Err(VaultError::other("the vault changed during sync"));
@@ -292,6 +332,24 @@ pub fn apply_sync(vault: &mut Vault, scan: RemoteScan) -> Result<SyncReport> {
         .map(|(id, _)| id.clone())
         .collect();
     rep.unchanged = skip.len();
+
+    // ---- attachment parts first, so no attachment ever points at a part not yet there
+    for (id, bytes) in &pulled_chunks {
+        write_atomic(&vault.objects_dir().join(format!("{id}.can")), bytes)?;
+        vault.chunk_ids.insert(id.clone());
+    }
+    let local_parts: Vec<String> = vault
+        .objs
+        .values()
+        .filter(|o| !o.deleted)
+        .filter_map(|o| o.chunks.as_ref())
+        .flatten()
+        .filter(|c| vault.chunk_ids.contains(*c) && !remote_chunks.contains(*c))
+        .cloned()
+        .collect();
+    for id in local_parts {
+        write_atomic(&robj.join(format!("{id}.can")), &vault.object_bytes(&id)?)?;
+    }
 
     let local_objs: BTreeMap<String, Obj> = vault.objs.clone();
     let all_ids: BTreeSet<String> = local_objs
@@ -389,6 +447,57 @@ pub fn apply_sync(vault: &mut Vault, scan: RemoteScan) -> Result<SyncReport> {
         }
     }
 
+    // ---- removed attachments: their parts go on both sides
+    let gone: Vec<String> = vault
+        .objs
+        .values()
+        .filter(|o| o.deleted)
+        .filter_map(|o| o.chunks.as_ref())
+        .flatten()
+        .cloned()
+        .collect();
+    let retired = std::mem::take(&mut vault.state.retired_chunks);
+    for id in gone.iter().chain(&retired) {
+        if remote_chunks.contains(id) {
+            let _ = fs::remove_file(robj.join(format!("{id}.can")));
+        }
+    }
+    vault.remove_chunks(&gone);
+    // parts no attachment names any more on this device (replaced by a key change made
+    // elsewhere, or left by an interrupted save): nothing can need them
+    let named: HashSet<&String> = vault
+        .objs
+        .values()
+        .filter_map(|o| o.chunks.as_ref())
+        .flatten()
+        .collect();
+    let orphans: Vec<String> = vault
+        .chunk_ids
+        .iter()
+        .filter(|c| !named.contains(c))
+        .cloned()
+        .collect();
+    vault.remove_chunks(&orphans);
+    // ...and in the sync folder, when every file there could be read (so nothing unread can
+    // name a part) and only parts at least an hour old: a device writes an attachment's
+    // parts just before the attachment, and that one must not lose them in between
+    if rep.errors.is_empty() {
+        let named: HashSet<&String> = vault
+            .objs
+            .values()
+            .chain(remote_objs.values().map(|(o, _)| o))
+            .filter_map(|o| o.chunks.as_ref())
+            .flatten()
+            .collect();
+        let old_enough = now - ORPHAN_PART_AGE_MS;
+        for id in remote_chunks.iter().filter(|c| !named.contains(c)) {
+            let p = robj.join(format!("{id}.can"));
+            if file_stat(&p).is_some_and(|(_, mt)| mt / 1_000_000 < old_enough) {
+                let _ = fs::remove_file(p);
+            }
+        }
+    }
+
     // ---- remember the remote files that now hold exactly the local copy. Only files read
     // (or skipped) in this pass, with the size and time taken before reading, and only once
     // they are a few seconds old: a file rewritten within the clock's resolution could keep
@@ -424,6 +533,8 @@ pub fn apply_sync(vault: &mut Vault, scan: RemoteScan) -> Result<SyncReport> {
 /// A remote file is read again in full at least this often, so a file damaged or replaced
 /// in the sync folder without changing its size and time is still found and reported.
 const FULL_CHECK_MS: i64 = 24 * 60 * 60 * 1000;
+/// A part in the sync folder that no attachment names is removed once it is this old.
+const ORPHAN_PART_AGE_MS: i64 = 60 * 60 * 1000;
 /// Files changed more recently than this are not trusted to the size-and-time check.
 const SETTLE_MS: i64 = 3000;
 

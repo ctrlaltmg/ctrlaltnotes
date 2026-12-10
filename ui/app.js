@@ -570,6 +570,7 @@
         window.CANQuick.supported() ? h('button', { onclick: S.quick ? removeQuick : enrollQuick }, S.quick ? 'Remove' : 'Set up…') : null);
       body.append(h('h3', {}, 'Security'),
         h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, 'Password'), h('small', {}, 'Changing it issues a new recovery key and removes security-key unlock.')), h('button', { onclick: () => { close(); changePassword(); } }, 'Change…')),
+        h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, 'Encryption key'), h('small', {}, 'Re-encrypts every note with a new key, so an old copy of the key reads nothing new. Issues a new recovery key; your other devices switch at their next unlock.')), h('button', { onclick: () => { close(); rotateKey(); } }, 'Replace…')),
         quickRow,
         autoLockRow(),
         h('h3', {}, 'Sync'),
@@ -634,6 +635,24 @@
       catch (x) { err.textContent = x.message || 'Could not change password.'; }
     });
     document.body.append(ov); old.focus();
+  }
+
+  async function rotateKey() {
+    await flush();
+    const err = h('div', { class: 'err' });
+    const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Password', 'aria-label': 'Password' });
+    const go = h('button', { type: 'submit', class: 'primary' }, 'Replace key');
+    const form = h('form', { class: 'dlg', role: 'dialog', 'aria-label': 'Replace encryption key' }, h('h2', {}, 'Replace encryption key'),
+      h('p', {}, 'Every note, version and attachment is encrypted again with a new key. Your password stays the same; you get a new recovery key and security-key unlock is removed. This can take a while for a large vault.'),
+      pw, err, h('div', { class: 'btns' }, h('button', { type: 'button', onclick: () => ov.remove() }, 'Cancel'), go));
+    const ov = h('div', { class: 'ov' }, form);
+    ov.addEventListener('click', (e) => e.stopPropagation());
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); err.textContent = ''; go.disabled = true;
+      try { const r = await A('rotate_key', { password: pw.value }); pw.value = ''; ov.remove(); showRecovery(r.recovery_key, async () => { await showMain(); }, 'Your NEW recovery key'); }
+      catch (x) { err.textContent = x.message || 'Could not replace the key.'; go.disabled = false; }
+    });
+    document.body.append(ov); pw.focus();
   }
 
   /* Hand a file to the browser's own download (lands in the Downloads folder). */
