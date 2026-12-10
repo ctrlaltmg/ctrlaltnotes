@@ -64,7 +64,7 @@ Limits: body ≤ 4 MiB; attachment ≤ 4 MiB before encoding; names and titles a
 
 | File | Content | Synced? |
 |---|---|---|
-| `state.can` | Which clock value of every object was last in sync, and a fingerprint of its text and of its place/flags at that moment (used to detect and merge concurrent edits) | **Never** |
+| `state.can` | Which clock value of every object was last in sync, and a fingerprint of its text and of its place/flags at that moment (used to detect and merge concurrent edits). Written at the first unlock; because it is sealed under the master key and never synced, it also proves which key is the vault's own (see [Sync](04-sync.md)) | **Never** |
 | `quick.json` | Security-key slot: wrapped master key + credential metadata | **Never** |
 | `vault.json.pending` | A newer header seen in the sync folder, adopted at the next unlock only if it authenticates | Written by sync |
 

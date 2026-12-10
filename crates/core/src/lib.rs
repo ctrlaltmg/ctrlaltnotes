@@ -40,6 +40,73 @@ pub mod fuzzing {
         crate::crypto::unpad(padded)
     }
 
+    /// Security-key slot file (`quick.json`): any bytes are refused cleanly or give a slot
+    /// whose fields passed validation.
+    pub fn quick_file(raw: &[u8]) -> bool {
+        match crate::quick::parse(raw) {
+            Ok((meta, vault_id, _)) => {
+                assert!(meta.validate().is_ok() && crate::crypto::is_hex32(&vault_id));
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// ZIP export writer: entries cut from the input. Whatever it accepts must be a ZIP whose
+    /// local headers, central directory and end record agree with the entries given.
+    pub fn zip_export(input: &[u8]) {
+        let u16at = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]) as usize;
+        let u32at =
+            |b: &[u8], i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize;
+        let (when, mut rest) = match input.split_first() {
+            Some((w, r)) => (i64::from(*w) * 40_000_000, r),
+            None => return,
+        };
+        let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+        while let Some((&nl, r)) = rest.split_first() {
+            if entries.len() >= 64 {
+                break;
+            }
+            let nl = usize::from(nl).min(r.len());
+            let name = String::from_utf8_lossy(&r[..nl]).into_owned();
+            let r = &r[nl..];
+            let dl = r
+                .first()
+                .map_or(0, |b| usize::from(*b) * 4)
+                .min(r.len().saturating_sub(1));
+            let data = r.get(1..1 + dl).unwrap_or(&[]).to_vec();
+            rest = r.get(1 + dl..).unwrap_or(&[]);
+            entries.push((name, data));
+        }
+        let Ok(z) = crate::zip::build(&entries, when) else {
+            return;
+        };
+        let end = z.len() - 22;
+        assert_eq!(&z[end..end + 4], b"PK\x05\x06");
+        assert_eq!(u16at(&z, end + 10), entries.len());
+        let (cd_len, cd_off) = (u32at(&z, end + 12), u32at(&z, end + 16));
+        assert_eq!(cd_off + cd_len, end);
+        let (mut p, mut c) = (0usize, cd_off);
+        for (name, data) in &entries {
+            assert_eq!(&z[p..p + 4], b"PK\x03\x04");
+            assert_eq!(u32at(&z, p + 18), data.len());
+            let nl = u16at(&z, p + 26);
+            assert_eq!(&z[p + 30..p + 30 + nl], name.as_bytes());
+            assert_eq!(&z[p + 30 + nl..p + 30 + nl + data.len()], &data[..]);
+            assert_eq!(&z[c..c + 4], b"PK\x01\x02");
+            assert_eq!(
+                u32at(&z, c + 42),
+                p,
+                "central entry points at its local header"
+            );
+            assert_eq!(&z[c + 46..c + 46 + nl], name.as_bytes());
+            p += 30 + nl + data.len();
+            c += 46 + nl;
+        }
+        assert_eq!(p, cd_off);
+        assert_eq!(c, end);
+    }
+
     /// Validation of a decrypted object (notes, folders, saved versions, attachments). On
     /// success the object must serialise and read back to exactly the same value.
     pub fn object_json(typ: u8, json: &[u8]) -> bool {

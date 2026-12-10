@@ -9,7 +9,7 @@ Every feature below follows the same rules as the rest of the app. Content lives
 
 | Feature | Where | Stored as | Privacy and security |
 |---|---|---|---|
-| **Pin, favourites** | note menu, `☆` / pin buttons | `pinned`, `favorite` flags inside the note object | Encrypted with the note; pinned notes sort first in their folder |
+| **Pin, favourites** | note menu (**…** → Pin to top, Add to favourites) | `pinned`, `favorite` flags inside the note object | Encrypted with the note; pinned notes sort first in their folder |
 | **Archive** | note menu → Archive; sidebar **Archive** | `archived` flag | Hidden from the tree, still searchable, included in exports |
 | **Trash** | note/folder menu → Move to trash; sidebar **Trash** | `trashed` = time it was trashed | Content stays encrypted. **Empty** / **Delete for good** write a tombstone that wipes the content. Items older than 30 days are deleted at unlock. Trashed notes are not searched |
 | **History** | note menu → History… | `rev` objects (type `R`), parent = the note | A version at most every 10 minutes while editing, 30 per note; deleted with the note. Restoring keeps the replaced text as a version |

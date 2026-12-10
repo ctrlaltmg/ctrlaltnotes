@@ -751,6 +751,7 @@ name = "ctrlaltnotes-service"
 version = "0.1.0-alpha.3"
 dependencies = [
  "ctrlaltnotes-core",
+ "rustix",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",

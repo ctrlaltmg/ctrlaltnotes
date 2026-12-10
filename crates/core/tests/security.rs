@@ -97,10 +97,13 @@ fn header_tampering_is_detected() {
     ] {
         assert!(good.contains(from), "{from}");
         std::fs::write(p.join("vault.json"), good.replacen(from, to, 1)).unwrap();
-        assert!(Vault::unlock(&p, Some(PW), None).is_err(), "tamper {from}");
+        assert!(
+            Vault::unlock(&p, Some(pw()), None).is_err(),
+            "tamper {from}"
+        );
     }
     std::fs::write(p.join("vault.json"), &good).unwrap();
-    assert!(Vault::unlock(&p, Some(PW), None).is_ok());
+    assert!(Vault::unlock(&p, Some(pw()), None).is_ok());
 }
 
 #[test]
@@ -307,6 +310,7 @@ fn source_has_no_weak_primitives_or_unsafe() {
 // ------------------------------------------------------------------ quick unlock
 #[test]
 fn quick_unlock_roundtrip_and_failure_modes() {
+    let new_pw = fresh_password();
     use ctrlaltnotes_core::quick::QuickMeta;
     let d = tempdir().unwrap();
     let p = d.path().join("v");
@@ -341,9 +345,8 @@ fn quick_unlock_roundtrip_and_failure_modes() {
     std::fs::copy(&f, d.path().join("other/quick.json")).unwrap();
     assert!(Vault::unlock_quick(&d.path().join("other"), &secret).is_err());
     // password change deletes the slot
-    let mut v2 = Vault::unlock(&p, Some(PW), None).unwrap();
-    v2.change_password(PW, "a brand new password 123", None)
-        .unwrap();
+    let mut v2 = Vault::unlock(&p, Some(pw()), None).unwrap();
+    v2.change_password(pw(), &new_pw, None).unwrap();
     assert!(ctrlaltnotes_core::quick::info(&p).unwrap().is_none());
     assert!(Vault::unlock_quick(&p, &secret).is_err());
 }

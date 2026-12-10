@@ -92,7 +92,7 @@ introduce new algorithms and re-encrypt existing files on unlock (see the
 
 ## Memory hygiene
 
-Keys are held in `Zeroizing` buffers and wiped on lock. See [Known limits](15-known-limits.md) for what is **not** covered (decrypted note text in process memory, no `mlock`).
+Keys are held in `Zeroizing` buffers and wiped on lock. See [Known limits](15-known-limits.md) for what is **not** covered (decrypted note text in process memory, no `mlock`). Core dumps are turned off at start on macOS and Linux (`crates/service/src/harden.rs`), so a crash does not write that memory to disk.
 
 ## Verification
 

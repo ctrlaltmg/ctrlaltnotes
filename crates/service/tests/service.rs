@@ -279,6 +279,11 @@ fn sync_folder_via_host_path_and_persisted_settings() {
         .unwrap();
     let r = call(&s, "sync_now", json!({})).unwrap();
     assert_eq!(r["pushed"].as_i64(), Some(1));
+    assert_eq!(
+        r["rolled_back"].as_i64(),
+        Some(0),
+        "the app is told about older copies"
+    );
     // settings survive a restart
     let mut c2 = cfg(d.path());
     c2.settings_path = Some(d.path().join("settings.json"));

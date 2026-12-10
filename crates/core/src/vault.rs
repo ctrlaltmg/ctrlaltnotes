@@ -701,6 +701,11 @@ impl Vault {
             note_keys: HashMap::new(),
         };
         v.load_state()?;
+        if !root.join("state.can").exists() {
+            // Always keep a device-local file sealed under the master key: it is never synced,
+            // so it proves which key is this vault's real one (see `key_opens_local`).
+            v.save_state()?;
+        }
         v.reload()?;
         Ok(v)
     }
@@ -744,7 +749,15 @@ impl Vault {
             if let Ok(raw) = read_capped(&pending, MAX_HEADER_BYTES) {
                 if let Ok(ph) = parse_header(&raw) {
                     if pending_acceptable(&ph, &header) {
-                        if let Ok(k) = unwrap_with(&ph, password, recovery_key) {
+                        // ...and only if it unwraps the SAME master key this device already
+                        // uses. A header that authenticates but carries another key (a crafted
+                        // multi-key wrap) would otherwise hide every note and make new notes
+                        // readable by whoever wrote it.
+                        if let Ok(k) = unwrap_with(&ph, password, recovery_key).and_then(|k| {
+                            key_opens_local(path, &k[..])
+                                .then_some(k)
+                                .ok_or_else(cannot_unlock)
+                        }) {
                             write_atomic(&path.join("vault.json"), &header_bytes(&ph))?;
                             let _ = fs::remove_file(&pending);
                             header = ph;
@@ -771,13 +784,22 @@ impl Vault {
         mkdir_private(path)?;
         mkdir_private(&path.join("objects"))?;
         write_atomic(&path.join("vault.json"), &raw)?;
-        match Vault::unlock(path, Some(password), None) {
-            Ok(v) => Ok(v),
-            Err(e) => {
-                let _ = fs::remove_file(path.join("vault.json"));
-                Err(e)
-            }
+        // The folder's own files must open with the key this header gives: a header that
+        // authenticates but holds a different key than the notes were written with is refused.
+        let joined =
+            Vault::unlock(path, Some(password), None).and_then(|v| {
+                match opens_any_object(&remote_dir.join("objects"), &v.key()?[..]) {
+                    Some(false) => Err(VaultError::other(
+                        "this folder's notes do not open with its vault header",
+                    )),
+                    _ => Ok(v),
+                }
+            });
+        if joined.is_err() {
+            let _ = fs::remove_file(path.join("vault.json"));
+            let _ = fs::remove_file(path.join("state.can"));
         }
+        joined
     }
 
     /// Wipe the key (guaranteed by `zeroize`) and all decrypted content from memory.
@@ -1448,6 +1470,40 @@ impl Drop for Vault {
     }
 }
 
+/// Most object files tried when checking which key a folder's files were written with.
+const KEY_CHECK_FILES: usize = 64;
+
+/// Does `mk` open any object file in `dir`? `None` when the folder holds no object file.
+fn opens_any_object(dir: &Path, mk: &[u8]) -> Option<bool> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| is_obj_name(n))
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    names.sort();
+    Some(names.iter().take(KEY_CHECK_FILES).any(|n| {
+        read_capped(&dir.join(n), crypto::MAX_FILE_BYTES)
+            .is_ok_and(|d| crypto::open_sealed(mk, &d).is_ok_and(|(t, _, _)| t != TYPE_STATE))
+    }))
+}
+
+/// Is `mk` the key of the data already on this device? `state.can` is never synced, and every
+/// local object was authenticated under the current key before it was stored, so only the
+/// vault's real master key opens them. With no local data at all there is nothing to confirm
+/// against, and the key is refused.
+fn key_opens_local(root: &Path, mk: &[u8]) -> bool {
+    if let Ok(d) = read_capped(&root.join("state.can"), crypto::MAX_FILE_BYTES) {
+        if crypto::open_sealed(mk, &d).is_ok_and(|(t, id, _)| t == TYPE_STATE && id == STATE_ID) {
+            return true;
+        }
+    }
+    opens_any_object(&root.join("objects"), mk) == Some(true)
+}
+
 /// Keep only selected notes/folders (plus the folders needed to reach them).
 fn prune(
     folders: &[FolderNode],
@@ -1658,6 +1714,25 @@ impl Vault {
         if let Some(o) = self.objs.get_mut(oid) {
             o.parent = parent.map(|s| s.to_string());
         }
+    }
+
+    /// Test hook: a well-formed, newer header for this vault that wraps a DIFFERENT master
+    /// key under `password` (what a crafted multi-key wrap would amount to).
+    #[doc(hidden)]
+    pub fn header_with_other_key_for_test(&self, password: &str) -> Vec<u8> {
+        let mk = random_bytes::<32>();
+        let rec = random_bytes::<32>();
+        let kp = self.header.kdf.params().expect("kdf");
+        let h = build_header(
+            &self.header.vault_id,
+            self.header.header_rev + 1,
+            kp,
+            &mk,
+            password,
+            &rec,
+        )
+        .expect("header");
+        header_bytes(&h)
     }
 
     /// Test hook: make every saved version and trash entry `ms` older (simulates time passing).

@@ -130,6 +130,8 @@ fn navigation_allowed(url: &tauri::Url) -> bool {
 }
 
 fn main() {
+    // keep decrypted notes out of crash dumps (see crates/service/src/harden.rs)
+    ctrlaltnotes_service::harden_process(false);
     #[cfg(target_os = "linux")]
     linux_webview_env();
     let navigation_guard = tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
