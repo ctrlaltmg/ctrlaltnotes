@@ -10,7 +10,7 @@ order: 10
 | Module | What it holds |
 |---|---|
 | `core.js` | State, `h()` (builds DOM nodes), messages, theme, `A()` (every service call). Imports nothing, so it is always evaluated first |
-| `i18n.js` | `tr()`, the interface text (see [Interface text](#interface-text)) |
+| `i18n.js` | `tr()`, the interface text and the language choice (see [Interface text](#interface-text)); tables in `lang/` |
 | `passwords.js` | Password strength and generation, the new-password fields |
 | `screens.js` | First run, recovery key, joining, unlock, the main screen |
 | `sidebar.js` | Tree, tags, archive, trash, drag and drop, the phone drawer |
@@ -34,7 +34,7 @@ Modules import each other in a cycle (the screens call the menus, the menus redr
 
 ## Interface text
 
-Every string the interface shows goes through `tr('English text', { name: value })` in `i18n.js`. The English text is the key; `{name}` placeholders take numbers, titles and places, so a translation can put them anywhere in its sentence. `scripts/ui-strings.py` lists every string into `docs/translations/template.json` and fails the gate when the list is out of date or a `tr()` call has no plain string. A translation is plain text inserted with `textContent`, so it cannot add markup. No translation is loaded yet; see `docs/translations/README.md`.
+Every string the interface shows goes through `tr('English text', { name: value })` in `i18n.js`. The English text is the key; `{name}` placeholders take numbers, titles and places, so a translation can put them anywhere in its sentence. `scripts/ui-strings.py` lists every string into `docs/translations/template.json` and fails the gate when the list is out of date or a `tr()` call has no plain string. A translation is plain text inserted with `textContent`, so it cannot add markup. The app ships English, Portuguese, Spanish, French and German (`ui/lang/`). It follows the system language by default (`navigator.languages`, English when there is no translation); Settings → Appearance → **Language** picks one, stored app-wide by the service (`set_language`) and cached in `localStorage` so the lock screen is already in that language. Changing it redraws the whole interface at once. See `docs/translations/README.md`.
 
 ## Phones and touch screens
 

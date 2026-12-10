@@ -55,7 +55,7 @@ step "UI never builds HTML from strings or runs strings as code"
 ./scripts/ui-safety.sh
 
 step "UI JavaScript syntax"
-for f in ui/*.js; do node --check "$f"; done
+for f in ui/*.js ui/lang/*.js; do node --check "$f"; done
 
 step "UI types and imports (TypeScript checker over the plain JavaScript; nothing is built)"
 # Only TypeScript itself (no dependencies), installed from the lockfile with its hash, no install scripts.

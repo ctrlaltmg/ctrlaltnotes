@@ -766,6 +766,31 @@ fn theme_defaults_to_dark_persists_and_is_validated() {
 }
 
 #[test]
+fn language_defaults_to_system_persists_and_is_validated() {
+    let d = tempdir().unwrap();
+    let s = Service::new(desktop_cfg(d.path()));
+    assert_eq!(call(&s, "status", json!({})).unwrap()["language"], "system");
+    assert!(call(&s, "set_language", json!({"language": "xx"})).is_err());
+    assert!(call(&s, "set_language", json!({"language": "../pt"})).is_err());
+    assert!(call(&s, "set_language", json!({"language": 1})).is_err());
+    call(&s, "set_language", json!({"language": "pt"})).unwrap();
+    drop(s);
+    let s2 = Service::new(desktop_cfg(d.path()));
+    assert_eq!(call(&s2, "status", json!({})).unwrap()["language"], "pt");
+    // a hand-edited app file with an unknown code falls back to the system language
+    std::fs::write(
+        d.path().join("app.json"),
+        r#"{"theme":"dark","language":"<script>"}"#,
+    )
+    .unwrap();
+    let s3 = Service::new(desktop_cfg(d.path()));
+    assert_eq!(
+        call(&s3, "status", json!({})).unwrap()["language"],
+        "system"
+    );
+}
+
+#[test]
 fn open_vault_folder_needs_a_host_picker() {
     let d = tempdir().unwrap();
     let s = Service::new(cfg(d.path())); // web-like host: cannot pick paths

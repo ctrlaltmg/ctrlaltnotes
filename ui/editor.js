@@ -38,17 +38,17 @@ export const prefixLines = (prefix, numbered) => (v, s, e) => {
 export const block = (before, after) => (v, s, e) => { const sel = v.slice(s, e) || 'code'; /* plain concatenation: "$&", "$'" in the selection stay literal */ return { value: v.slice(0, s) + before + sel + after + v.slice(e), start: s + before.length, end: s + before.length + sel.length }; };
 export const insertAt = (text) => (v, s, e) => ({ value: v.slice(0, s) + text + v.slice(e), start: s + text.length, end: s + text.length });
 export const link = (v, s, e) => { const sel = v.slice(s, e) || tr('link text'); const t = '[' + sel + '](https://)'; return { value: v.slice(0, s) + t + v.slice(e), start: s + sel.length + 3, end: s + sel.length + 11 }; };
-export const TOOLS = [
+export const TOOLS = () => [
   ['B', tr('Bold (Ctrl/Cmd+B)'), wrap('**', '**', 'bold'), 'b'], ['I', tr('Italic (Ctrl/Cmd+I)'), wrap('*', '*', 'italic'), 'i'],
   ['U', tr('Underline (Ctrl/Cmd+U)'), wrap('++', '++', 'underline'), 'u'], ['S', tr('Strikethrough'), wrap('~~', '~~', 'text')],
   ['Hi', tr('Highlight'), wrap('==', '==', 'highlight')], ['</>', tr('Inline code'), wrap('`', '`', 'code')], null,
   ['H1', tr('Heading 1'), prefixLines('# ')], ['H2', tr('Heading 2'), prefixLines('## ')], ['H3', tr('Heading 3'), prefixLines('### ')], null,
-  ['• List', tr('Bulleted list'), prefixLines('- ')], ['1. List', tr('Numbered list'), prefixLines('', true)], ['☑ Task', tr('Task list'), prefixLines('- [ ] ')], ['❝', tr('Quote'), prefixLines('> ')], null,
+  [tr('• List'), tr('Bulleted list'), prefixLines('- ')], [tr('1. List'), tr('Numbered list'), prefixLines('', true)], [tr('☑ Task'), tr('Task list'), prefixLines('- [ ] ')], ['❝', tr('Quote'), prefixLines('> ')], null,
   [tr('Link'), tr('Link (Ctrl/Cmd+K)'), link, 'k'], ['[[ ]]', tr('Link to a note'), wrap('[[', ']]', tr('Note title'))], [tr('Code block'), tr('Code block'), block('\n```\n', '\n```\n')],
   [tr('Table'), tr('Table'), insertAt('\n| Column 1 | Column 2 |\n|---|---|\n| Cell | Cell |\n')], ['―', tr('Horizontal rule'), insertAt('\n\n---\n\n')], null,
   [tr('Chart'), tr('Chart'), insertAt('\n```chart\ntype: bar\ntitle: My chart\nJan: 10\nFeb: 14\nMar: 9\n```\n')],
   [tr('Flow'), tr('Flowchart'), insertAt('\n```flow\nStart -> Check\nCheck -> Done : yes\nCheck -> Fix : no\nFix -> Check\n```\n')],
-  ['∑', tr('Math formula'), wrap('$', '$', 'x^2')]];
+  ['∑', tr('Math formula'), wrap('$', '$', 'x^2')]];   // a function: labels follow the chosen language
 
 /* How the preview shows what is stored in this note: images, files, #tags and [[links]]. */
 export const MD_OPTS = {
@@ -99,7 +99,7 @@ export function renderDoc() {
   });
   ta.addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-    const tool = TOOLS.find((x) => x && x[3] === e.key.toLowerCase());
+    const tool = TOOLS().find((x) => x && x[3] === e.key.toLowerCase());
     if (tool) { e.preventDefault(); edit(ta, tool[2]); }
   });
   ta.addEventListener('paste', (e) => {           // pasting a screenshot attaches it (metadata removed)
@@ -108,7 +108,7 @@ export function renderDoc() {
   });
   const fileIn = h('input', { type: 'file', multiple: true, hidden: true, 'aria-label': tr('Choose files to attach') });
   fileIn.addEventListener('change', () => { attachFiles([...fileIn.files], ta); fileIn.value = ''; });
-  if (S.set.toolbar) page.append(h('div', { class: 'tbar', role: 'toolbar', 'aria-label': tr('Formatting') }, ...TOOLS.map((x) => (x ? h('button', { type: 'button', title: x[1], 'aria-label': x[1], onmousedown: (e) => e.preventDefault(), onclick: () => edit(ta, x[2]) }, x[0]) : h('span', { class: 'sep' }))),
+  if (S.set.toolbar) page.append(h('div', { class: 'tbar', role: 'toolbar', 'aria-label': tr('Formatting') }, ...TOOLS().map((x) => (x ? h('button', { type: 'button', title: x[1], 'aria-label': x[1], onmousedown: (e) => e.preventDefault(), onclick: () => edit(ta, x[2]) }, x[0]) : h('span', { class: 'sep' }))),
     n.locked ? null : h('span', { class: 'sep' }), n.locked ? null : h('button', { type: 'button', title: tr('Attach an image or file (photo location data is removed)'), 'aria-label': tr('Attach file'), onmousedown: (e) => e.preventDefault(), onclick: () => fileIn.click() }, '📎'), fileIn));
   if (live) { paint(); page.append(h('div', { class: 'split' }, ta, md)); } else page.append(ta);
   page.append(links);

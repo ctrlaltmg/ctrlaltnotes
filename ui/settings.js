@@ -4,7 +4,7 @@
 import { A, S, THEMES, applyTheme, clear, h, toast } from './core.js';
 import { flush, renderDoc } from './editor.js';
 import { importNotes } from './extras.js';
-import { tr } from './i18n.js';
+import { LANGUAGES, languagePref, setLanguage, systemLanguage, tr } from './i18n.js';
 import { doSync, startAutoSync } from './main.js';
 import { closeMenus, dialog } from './menus.js';
 import { newPasswordFields } from './passwords.js';
@@ -28,11 +28,11 @@ export function toggle(label, desc, key, onSet) {
   });
   return h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, label), h('small', {}, desc)), sw);
 }
-/** @type {[number, string][]} */
-export const LOCK_CHOICES = [[60, tr('1 minute')], [120, tr('2 minutes')], [300, tr('5 minutes')], [600, tr('10 minutes')], [900, tr('15 minutes')], [1800, tr('30 minutes')], [3600, tr('1 hour')], [7200, tr('2 hours')], [0, tr('Never')]];
+export const LOCK_CHOICES = () => /** @type {[number, string][]} */ ([[60, tr('1 minute')], [120, tr('2 minutes')], [300, tr('5 minutes')], [600, tr('10 minutes')], [900, tr('15 minutes')], [1800, tr('30 minutes')], [3600, tr('1 hour')], [7200, tr('2 hours')], [0, tr('Never')]]);
 export function autoLockRow() {
   const cur = S.set.auto_lock;
-  const choices = LOCK_CHOICES.some(([v]) => v === cur) ? LOCK_CHOICES : [/** @type {[number, string]} */ ([cur, cur % 60 ? tr('{n} seconds', { n: cur }) : tr('{n} minutes', { n: cur / 60 })]), ...LOCK_CHOICES].sort((a, b) => (a[0] || 1e9) - (b[0] || 1e9));
+  const base = LOCK_CHOICES();
+  const choices = base.some(([v]) => v === cur) ? base : [/** @type {[number, string]} */ ([cur, cur % 60 ? tr('{n} seconds', { n: cur }) : tr('{n} minutes', { n: cur / 60 })]), ...base].sort((a, b) => (a[0] || 1e9) - (b[0] || 1e9));
   const sel = h('select', { id: 'set-auto_lock', 'aria-label': tr('Auto-lock after') }, ...choices.map(([v, l]) => { const o = h('option', { value: String(v) }, l); if (v === cur) o.selected = true; return o; }));
   const small = h('small', {}, cur === 0 ? tr('Never locks by itself. Anyone who can use this computer can read your notes until you lock, close the window or quit.') : tr('Locks after this much inactivity, when the window closes, and on quit.'));
   sel.addEventListener('change', async () => {
@@ -50,13 +50,24 @@ export function openSettings() {
   const render = () => {
     clear(body);
     /* Appearance (first) */
-    const th = h('select', { id: 'set-theme', 'aria-label': tr('Theme') }, ...THEMES.map(([v, l]) => { const o = h('option', { value: v }, l); if (v === S.theme) o.selected = true; return o; }));
+    const th = h('select', { id: 'set-theme', 'aria-label': tr('Theme') }, ...THEMES().map(([v, l]) => { const o = h('option', { value: v }, l); if (v === S.theme) o.selected = true; return o; }));
     th.addEventListener('change', async () => {
       const prev = S.theme; applyTheme(th.value);
       try { await A('set_theme', { theme: th.value }); } catch (e) { applyTheme(prev); th.value = prev; toast(e.message || tr('Could not save the setting.')); }
     });
+    // each language is listed in its own name; "System" says which one that is now
+    const nameOf = (c) => (LANGUAGES.find(([x]) => x === c) || LANGUAGES[0])[1];
+    const lang = h('select', { id: 'set-language', 'aria-label': tr('Language') },
+      ...[['system', tr('System ({name})', { name: nameOf(systemLanguage()) })], ...LANGUAGES].map(([v, l]) => { const o = h('option', { value: v }, l); if (v === languagePref()) o.selected = true; return o; }));
+    lang.addEventListener('change', async () => {
+      const prev = languagePref();
+      try { await A('set_language', { language: lang.value }); } catch (e) { lang.value = prev; toast(e.message || tr('Could not save the setting.')); return; }
+      setLanguage(lang.value);
+      draw(); openSettings();        // redraw everything in the new language, with Settings still open
+    });
     body.append(h('h3', {}, tr('Appearance')),
-      h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Theme')), h('small', {}, tr('Dark, light, or follow the operating system setting.'))), th));
+      h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Theme')), h('small', {}, tr('Dark, light, or follow the operating system setting.'))), th),
+      h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Language')), h('small', {}, tr('The language of the app. System follows your computer or phone.'))), lang));
     /* Security */
     const quickRow = h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Security key / fingerprint unlock')),
       h('small', {}, !window.CANQuick.supported() ? tr('Not available in this window. Use a browser with WebAuthn support.') : S.quick ? tr('Enabled. Your password and recovery key still work.') : tr('Unlock with a YubiKey, Touch ID or Windows Hello instead of typing the password.'))),

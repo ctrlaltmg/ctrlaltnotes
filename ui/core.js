@@ -38,9 +38,10 @@ export function showToast(t, ms) { const box = toastBox(); box.append(t); while 
 export function toast(msg) { showToast(h('div', { class: 'toast', role: 'status' }, msg), 3200); }
 
 /* ---------- theme (dark | light | system); dark is the default ---------- */
-export const THEMES = [['dark', tr('Dark')], ['light', tr('Light')], ['system', tr('Match system')]];
+/* A function, so the labels follow the language chosen after start-up. */
+export const THEMES = () => [['dark', tr('Dark')], ['light', tr('Light')], ['system', tr('Match system')]];
 export function applyTheme(t) {
-  if (!THEMES.some(([v]) => v === t)) t = 'dark';
+  if (!THEMES().some(([v]) => v === t)) t = 'dark';
   S.theme = t; document.documentElement.setAttribute('data-theme', t);
   try { localStorage.setItem('can.theme', t); } catch (_) { /* storage unavailable */ }
 }

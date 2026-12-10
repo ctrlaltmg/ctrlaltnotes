@@ -105,6 +105,8 @@ See [Note features](20-note-features.md). Every `id` / `note` argument must be a
 
 `set_theme` takes `theme` = `"dark"` (default), `"light"` or `"system"`. Allowed while locked (not secret); stored app-wide, not per vault. `status.theme` reports it.
 
+`set_language` takes `language` = `"system"` (default: the operating system's language, English if the app has no translation for it), `"en"`, `"pt"`, `"es"`, `"fr"` or `"de"`. Allowed while locked; stored app-wide next to the theme. `status.language` reports it.
+
 `set_settings` accepts any of: `auto_sync` (bool), `sync_interval` (15–3600), `live_preview` (bool), `toolbar` (bool), `daily_note` (bool: show the **Today** button), `start_note` (`"blank"` or `"last"`), `auto_lock` (seconds: `0` = never, otherwise 60–7200). Defaults: `true`, `60`, `true`, `true`, `true`, `"blank"`, the host's idle limit (300 s). `status.settings.auto_lock` and `status.idle_lock` report the effective value; `0` means never. With `start_note = "last"` the UI opens the most recently modified note after unlocking. `status.settings` returns the current values.
 
 ## Export

@@ -245,6 +245,7 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area
   /* the formatting buttons stay on one line that scrolls sideways instead of taking four */
   .tbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
   .tbar::-webkit-scrollbar{display:none}.tbar button,.tbar .sep{flex:none}
+  #status{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.top button{flex:none}
   /* below 16px iOS zooms the whole page into a field when it gets focus */
   input,textarea,select,.ed,.lock input{font-size:16px}
   .dlg{top:12%;max-width:calc(100vw - 16px)}.dlg-in{width:min(260px,calc(100vw - 48px))}

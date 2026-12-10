@@ -2,7 +2,7 @@
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: first run, recovery key, joining, unlock and the main screen. */
 import { $app, A, S, api, applyTheme, brand, h, toast, wipe } from './core.js';
-import { tr } from './i18n.js';
+import { languagePref, setLanguage, tr } from './i18n.js';
 import { startAutoSync } from './main.js';
 import { dialog } from './menus.js';
 import { newPasswordFields } from './passwords.js';
@@ -118,6 +118,7 @@ export async function refreshStatus() {
   S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.idle = st.idle_lock || 300; S.quick = !!st.quick;
   S.vaultCustom = !!st.vault_custom; S.vaultLabel = st.vault_label || '';
   if (st.theme) applyTheme(st.theme);
+  if (st.language && st.language !== languagePref()) setLanguage(st.language);
   if (st.settings) S.set = st.settings;
   return st;
 }

@@ -32,6 +32,32 @@ def strings():
     return sorted(found), bad
 
 
+def check_translations(texts):
+    """Each ui/lang/<code>.js: only known keys, the same {placeholders}, string values."""
+    bad, notes = [], []
+    known = set(texts)
+    ph = lambda t: sorted(re.findall(r"\{(\w+)\}", t))
+    for f in sorted((ROOT / "ui/lang").glob("*.js")):
+        src = f.read_text(encoding="utf-8")
+        body = src.split("export default ", 1)[1].rstrip().rstrip(";")
+        try:
+            table = json.loads(body)
+        except ValueError as e:
+            bad.append(f"{f.name}: not a JSON object after 'export default': {e}"); continue
+        for k, v in table.items():
+            if k not in known:
+                bad.append(f"{f.name}: {k!r} is not an interface string (removed or changed?)")
+            elif not isinstance(v, str):
+                bad.append(f"{f.name}: {k!r} has no text value")
+            elif v and ph(v) != ph(k):
+                bad.append(f"{f.name}: {k!r} -> {v!r} has different {{placeholders}}")
+            elif "DELETE" in k and v and "DELETE" not in v:
+                bad.append(f"{f.name}: {k!r} must keep the word DELETE (it is what the user types)")
+        missing = [t for t in texts if not table.get(t)]
+        notes.append(f"{f.stem}: {len(texts) - len(missing)}/{len(texts)}" + (f" (missing, shown in English: {missing[:3]}{'…' if len(missing) > 3 else ''})" if missing else ""))
+    return bad, notes
+
+
 def render(texts):
     return json.dumps({t: "" for t in texts}, ensure_ascii=False, indent=1) + "\n"
 
@@ -40,6 +66,9 @@ def main():
     texts, bad = strings()
     if bad:
         print("\n".join(bad)); sys.exit(1)
+    tbad, notes = check_translations(texts)
+    if tbad:
+        print("\n".join(tbad)); sys.exit(1)
     want = render(texts)
     if "--write" in sys.argv:
         TEMPLATE.write_text(want, encoding="utf-8"); print(f"{len(texts)} strings written to {TEMPLATE.relative_to(ROOT)}")
@@ -50,7 +79,7 @@ def main():
         for t in sorted(set(texts) - old): print("new:     ", t)
         for t in sorted(old - set(texts)): print("removed: ", t)
         print("docs/translations/template.json is out of date: python3 scripts/ui-strings.py --write"); sys.exit(1)
-    print(f"{len(texts)} interface strings, all in the translation template")
+    print(f"{len(texts)} interface strings, all in the translation template; translated: " + ", ".join(notes))
 
 
 if __name__ == "__main__":

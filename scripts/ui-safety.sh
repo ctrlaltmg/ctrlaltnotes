@@ -5,6 +5,6 @@
 # run strings as code, so none may appear in ui/. Run by scripts/check.sh and by CI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-banned=$(grep -nE '\.(inner|outer)HTML\b|insertAdjacentHTML|document\.write|\beval\(|new Function\b|setTimeout\(\s*["'\'']|setInterval\(\s*["'\'']|setAttribute\(\s*["'\'']style|\bsrcdoc\b|createContextualFragment' ui/*.js || true)
+banned=$(grep -nE '\.(inner|outer)HTML\b|insertAdjacentHTML|document\.write|\beval\(|new Function\b|setTimeout\(\s*["'\'']|setInterval\(\s*["'\'']|setAttribute\(\s*["'\'']style|\bsrcdoc\b|createContextualFragment' ui/*.js ui/lang/*.js || true)
 if [ -n "$banned" ]; then printf 'unsafe DOM API in ui/:\n%s\n' "$banned"; exit 1; fi
 echo "ui/: no HTML strings, no string code"

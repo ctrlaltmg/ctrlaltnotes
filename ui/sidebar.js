@@ -88,7 +88,7 @@ export function draw() {
   const nb = (label, title, fn) => h('button', { type: 'button', title, onclick: fn }, label);   // the visible word is the accessible name
   const navs = h('div', { class: 'navs', role: 'toolbar', 'aria-label': tr('Views') },
     S.set.daily_note === false ? null : nb(tr('Today'), tr('Today’s daily note'), openToday), nb(tr('Graph'), tr('Graph of linked notes'), openGraph),
-    nb(tr('Tags'), tr('Browse tags'), () => setSide('tags')), nb(tr('Archive'), tr('Archived notes'), () => setSide('archive')), nb(tr('Trash'), tr('Trash'), () => setSide('trash')));
+    nb(tr('Tags'), tr('Browse tags'), () => setSide('tags')), nb(tr('Archive|the view'), tr('Archived notes'), () => setSide('archive')), nb(tr('Trash'), tr('Trash'), () => setSide('trash')));
   const side = h('aside', {},
     h('div', { class: 'sidelogo', role: 'img', 'aria-label': 'CtrlAltNotes' }, h('img', { class: 'logo-l', src: 'logo.svg', alt: '' }), h('img', { class: 'logo-d', src: 'logo-dark.svg', alt: '' }), h('img', { class: 'sidemark', src: 'icon.svg', alt: '' })),
     q, navs, treeBox,
@@ -156,7 +156,7 @@ export async function fillTree(box) {
     return;
   }
   if (S.side === 'archive') {
-    const res = await A('archive'); box.append(vhead(tr('Archive')));
+    const res = await A('archive'); box.append(vhead(tr('Archive|the view')));
     if (!res.length) box.append(h('div', { class: 'empty' }, tr('Nothing archived. Archived notes leave the list but stay searchable.')));
     for (const n of res) box.append(noteRow(n));
     return;

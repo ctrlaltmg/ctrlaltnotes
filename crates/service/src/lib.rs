@@ -117,6 +117,14 @@ pub struct ServiceConfig {
     pub app_state_path: Option<PathBuf>,
 }
 
+/// Interface languages the UI ships (`system` = follow the operating system, the default).
+/// Must match the tables in `ui/lang/`.
+pub const LANGUAGES: &[&str] = &["system", "en", "pt", "es", "fr", "de"];
+
+fn language_ok(l: &str) -> Option<&'static str> {
+    LANGUAGES.iter().copied().find(|x| *x == l)
+}
+
 /// Colour theme of the UI. Dark is the default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
@@ -227,13 +235,18 @@ fn same_place(a: &Path, b: &Path) -> bool {
     c(a) == c(b)
 }
 
-fn load_app_state(path: &Path) -> (Theme, Option<PathBuf>) {
+fn load_app_state(path: &Path) -> (Theme, &'static str, Option<PathBuf>) {
     let Ok(raw) = read_capped(path, 16384) else {
-        return (Theme::Dark, None);
+        return (Theme::Dark, "system", None);
     };
     let Ok(Value::Object(m)) = serde_json::from_slice::<Value>(&raw) else {
-        return (Theme::Dark, None);
+        return (Theme::Dark, "system", None);
     };
+    let language = m
+        .get("language")
+        .and_then(|t| t.as_str())
+        .and_then(language_ok)
+        .unwrap_or("system");
     let theme = m
         .get("theme")
         .and_then(|t| t.as_str())
@@ -243,7 +256,7 @@ fn load_app_state(path: &Path) -> (Theme, Option<PathBuf>) {
         .get("vault_dir")
         .and_then(|d| d.as_str())
         .map(PathBuf::from);
-    (theme, dir)
+    (theme, language, dir)
 }
 
 /// User preferences (not secret). Stored in the settings file next to the sync target.
@@ -293,6 +306,7 @@ struct Inner {
     /// Settings file of the vault in use (`None` = not persisted).
     settings_path: Option<PathBuf>,
     theme: Theme,
+    language: &'static str,
     settings: Settings,
     vault: Option<Vault>,
     last: Instant,
@@ -322,9 +336,9 @@ pub struct Service {
 
 impl Service {
     pub fn new(cfg: ServiceConfig) -> Arc<Service> {
-        let (theme, picked) = match cfg.app_state_path.as_deref() {
+        let (theme, language, picked) = match cfg.app_state_path.as_deref() {
             Some(p) => load_app_state(p),
-            None => (Theme::Dark, None),
+            None => (Theme::Dark, "system", None),
         };
         // The app-state file is not authenticated either: a stored folder must pass the same
         // checks as a freshly picked one, or the default vault is used.
@@ -343,6 +357,7 @@ impl Service {
                 vault_dir,
                 settings_path,
                 theme,
+                language,
                 settings,
                 vault: None,
                 last: Instant::now(),
@@ -506,6 +521,7 @@ impl Service {
         }
         let mut m = Map::new();
         m.insert("theme".to_string(), vs(g.theme.name()));
+        m.insert("language".to_string(), vs(g.language));
         if g.vault_dir != self.cfg.vault_dir {
             let s = g
                 .vault_dir
@@ -668,6 +684,11 @@ impl Service {
             // ---- app-wide preference and the vault folder (both allowed while locked)
             "set_theme" => {
                 g.theme = Theme::parse(req_str(a, "theme")?).ok_or_else(bad)?;
+                self.save_app_state(g)?;
+                Ok(ok())
+            }
+            "set_language" => {
+                g.language = language_ok(req_str(a, "language")?).ok_or_else(bad)?;
                 self.save_app_state(g)?;
                 Ok(ok())
             }
@@ -1212,6 +1233,7 @@ impl Service {
             ("sync_label", label),
             ("can_pick", Value::Bool(self.cfg.can_pick_paths)),
             ("theme", vs(g.theme.name())),
+            ("language", vs(g.language)),
             (
                 "vault_custom",
                 Value::Bool(g.vault_dir != self.cfg.vault_dir),

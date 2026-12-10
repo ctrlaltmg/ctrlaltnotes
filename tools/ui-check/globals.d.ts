@@ -28,7 +28,5 @@ interface Window {
     enroll(...a: any[]): Promise<any>;
     getSecret(info: any): Promise<string>;
   };
-  /** A translation of the interface text (see ui/i18n.js); none by default. */
-  CANStrings?: Record<string, string>;
   __TAURI__?: any;
 }

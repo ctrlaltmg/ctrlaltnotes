@@ -98,6 +98,7 @@ pub const COMMANDS: &[Command] = &[
     c("unlock", &[opt("password", Str), opt("recovery", Str)]),
     c("join_vault", &[req("kind", Str), req("password", Str)]),
     c("set_theme", &[req("theme", Str)]),
+    c("set_language", &[req("language", Str)]),
     c("open_vault_folder", &[]),
     c("use_default_vault", &[]),
     c("lock", &[]),

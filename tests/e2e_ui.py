@@ -718,6 +718,39 @@ try:
         expect(ph.get_by_role("menuitem", name="New note")).to_be_visible()
         check("phone: a New button offers what right-clicking the sidebar does")
         check("phone: no script errors: %r" % errors4, not errors4)
+
+        # ================================================================ languages
+        ctx5 = b.new_context(locale="pt-PT")
+        lp = ctx5.new_page()
+        errors5 = []
+        lp.on("pageerror", lambda e: errors5.append(str(e)))
+        lp.goto(url)
+        expect(lp.locator(".shell, .lock").first).to_be_visible()
+        if lp.get_by_role("button", name="Usar chave de recuperação").count():
+            lp.get_by_role("button", name="Usar chave de recuperação").click()
+            lp.get_by_label("Chave de recuperação").fill(key); lp.get_by_role("button", name="Desbloquear", exact=True).click()
+        expect(lp.get_by_role("button", name="Definições", exact=True)).to_be_visible()
+        check("a Portuguese system gets the interface in Portuguese by default",
+              lp.evaluate("document.documentElement.lang") == "pt")
+        lp.get_by_role("button", name="Definições", exact=True).click()
+        sel = lp.locator("#set-language")
+        check("the language setting starts at System and names the system language",
+              sel.input_value() == "system" and "Português" in sel.locator("option[value=system]").inner_text())
+        sel.select_option("de")
+        expect(lp.get_by_role("button", name="Einstellungen", exact=True)).to_be_visible()
+        expect(lp.get_by_role("dialog", name="Einstellungen")).to_be_visible()
+        check("choosing German redraws the app and Settings in German at once", lp.evaluate("document.documentElement.lang") == "de")
+        lp.locator("#set-language").select_option("en")
+        expect(lp.get_by_role("button", name="Settings", exact=True)).to_be_visible()
+        check("English can be chosen on a Portuguese system")
+        lp2 = ctx5.new_page(); lp2.goto(url)
+        expect(lp2.get_by_role("button", name="Settings", exact=True)).to_be_visible()
+        check("the choice is kept by the app (a new window opens in English)")
+        lp2.close()
+        lp.get_by_role("dialog", name="Settings").locator("#set-language").select_option("system")
+        expect(lp.get_by_role("button", name="Definições", exact=True)).to_be_visible()
+        check("back to System: Portuguese again")
+        check("languages: no script errors: %r" % errors5, not errors5)
         b.close()
     print(f"\n{len(ok)} browser checks passed")
 finally:

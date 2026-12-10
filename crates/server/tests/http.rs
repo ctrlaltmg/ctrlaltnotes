@@ -111,10 +111,16 @@ fn every_ui_file_is_served() {
     // a module or asset added to ui/ but not to the server's table would break the web version
     let (_d, r) = boot();
     let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui");
-    for e in std::fs::read_dir(ui).unwrap() {
-        let name = e.unwrap().file_name().into_string().unwrap();
-        if name.ends_with(".js") || name.ends_with(".css") {
-            assert_eq!(status(&get(&r, &format!("/{name}"), None)), 200, "{name}");
+    for sub in ["", "lang/"] {
+        for e in std::fs::read_dir(ui.join(sub)).unwrap() {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            if name.ends_with(".js") || name.ends_with(".css") {
+                assert_eq!(
+                    status(&get(&r, &format!("/{sub}{name}"), None)),
+                    200,
+                    "{sub}{name}"
+                );
+            }
         }
     }
     r.shutdown();
