@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
+# Writes a sample vault with the crates/core of the checkout it sits in. Not part of the workspace.
+[package]
+name = "fixturegen"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[features]
+default = ["v2"]
+# features added in 0.1.0-alpha.2 (flags, attachments, versions, locked notes, trash, archive)
+v2 = []
+
+[dependencies]
+ctrlaltnotes-core = { path = "../../../.." }
+serde_json = "1"
+
+[workspace]

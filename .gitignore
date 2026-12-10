@@ -17,3 +17,7 @@ __pycache__/
 **/state.can
 **/quick.json
 *.zip
+# ...except the sample vaults written by old releases for tests/old_vaults.rs (throwaway passwords)
+!crates/core/tests/fixtures/vaults/*/vault/vault.json
+!crates/core/tests/fixtures/vaults/*/vault/state.can
+crates/core/tests/fixtures/vaults/fixturegen/Cargo.lock

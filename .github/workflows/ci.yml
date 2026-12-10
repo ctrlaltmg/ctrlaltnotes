@@ -126,3 +126,28 @@ jobs:
           node-version: 22
       - run: for f in ui/*.js; do node --check "$f"; done
       - run: ./scripts/ui-safety.sh
+
+  browser:
+    # The browser suites against the release build of the web host: the UI end to end, every
+    # import format, every Markdown/chart/flowchart/math feature, and the renderer under attack.
+    name: browser suites
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build --release --locked -p ctrlaltnotes-server
+      - name: Playwright and Chromium (exact versions, pinned by hash)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes --no-deps -r tests/requirements.txt
+          .venv/bin/python -m playwright install --with-deps chromium
+      - run: .venv/bin/python tests/e2e_ui.py target/release/ctrlaltnotes-web
+      - run: .venv/bin/python tests/import_formats.py target/release/ctrlaltnotes-web
+      - run: .venv/bin/python tests/md_features.py
+      - run: .venv/bin/python tests/md_robustness.py

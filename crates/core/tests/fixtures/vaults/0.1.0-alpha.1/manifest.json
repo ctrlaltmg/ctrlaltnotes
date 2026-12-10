@@ -1,0 +1,31 @@
+{
+  "deleted": "f9d7dc6bd4eb80022eb8d78899bbaa40",
+  "extra": {},
+  "folders": {
+    "Ideas · 2026": "571c002344b1b26181b02331a6e06660",
+    "Projects": "c757484827c268f6e1e98a66f967a3f4"
+  },
+  "notes": [
+    {
+      "body": "# Welcome\n\nUnicode: café, 日本語, emoji 🎉\n\n- [ ] task\n- [x] done\n\n```chart\na: 1, 2\n```\n",
+      "id": "ef4772d9a1212ee5ca9a5e59ac9d01e2",
+      "parent": "c757484827c268f6e1e98a66f967a3f4",
+      "title": "Welcome"
+    },
+    {
+      "body": "In no folder. #tag [[Welcome]]",
+      "id": "a76991b1d599750c57b9e636e8cb57ea",
+      "parent": null,
+      "title": "Root note"
+    },
+    {
+      "body": "deep",
+      "id": "9ceb063165b2dece9a15cf875155aa73",
+      "parent": "571c002344b1b26181b02331a6e06660",
+      "title": "Nested"
+    }
+  ],
+  "password": "fixture vault password for 0.1.0-alpha.1",
+  "recovery_key": "U5SE-JDAA-7VMP-EZAM-EEYP-AVTE-JECQ-WCJC-KHKA-4XY3-PTWI-2NPY-R4TQ",
+  "release": "0.1.0-alpha.1"
+}

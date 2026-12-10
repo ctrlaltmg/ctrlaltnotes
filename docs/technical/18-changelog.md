@@ -7,6 +7,8 @@ order: 18
 
 ## Unreleased
 
+* Tests: a sample vault written by each released version (0.1.0-alpha.1, alpha.2 and alpha.3, built from their tags) must open, read back exactly and accept edits with today's code, by password and by recovery key (`crates/core/tests/old_vaults.rs`).
+* CI: a new `browser suites` job runs the end-to-end UI, import, Markdown feature and Markdown robustness tests on every pull request, with Playwright pinned by hash (`tests/requirements.txt`).
 * Security: a newer vault header from the sync folder is adopted only if it unlocks the **same master key** the device already uses (checked against the device's own `state.can`, or its notes). A header that passes the password check but carries another key, as a crafted multi-key wrap would, is ignored. Joining a folder also checks that its notes open with its header.
 * Security: sync now reports copies that are **older than this device last synced** (a cloud provider restoring old file versions, a restored backup, or a rollback attack). The newer copies are kept as before, and the app now shows a warning.
 * Security: the desktop app and the web host turn off **core dumps** at start on macOS and Linux, so a crash cannot write decrypted notes to disk. On Linux the web host also blocks other programs of the same user from reading its memory with a debugger.
