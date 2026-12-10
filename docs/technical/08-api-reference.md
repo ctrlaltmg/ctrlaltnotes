@@ -97,7 +97,7 @@ See [Note features](20-note-features.md). Every `id` / `note` argument must be a
 
 | Command | Arguments | Result |
 |---|---|---|
-| `sync_now` | `auto?` (bool) | report `{pushed,pulled,conflicts,errors,rolled_back,unchanged}` (counts; `rolled_back` = older copies found and repaired, the app warns; `unchanged` = files not read again because nothing changed); `auto:true` does not reset the idle timer |
+| `sync_now` | `auto?` (bool) | report `{pushed,pulled,conflicts,errors,rolled_back,unchanged,merged,purged,trashed_missing}` (counts; `rolled_back` = older copies found and repaired, the app warns; `unchanged` = files not read again because nothing changed; `merged` = notes edited on both sides and combined; `purged` = deletion records older than 180 days removed; `trashed_missing` = unchanged items missing after this device was away over 180 days, moved to the trash, the app warns); `auto:true` does not reset the idle timer |
 | `set_sync` | `kind`; path from native dialog | `{ok}` (desktop) |
 | `clear_sync` | none | `{ok}` |
 

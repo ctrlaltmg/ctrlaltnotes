@@ -605,6 +605,9 @@ impl Service {
             ("errors", num(rep.errors.len() as i64)),
             ("rolled_back", num(rep.rolled_back.len() as i64)),
             ("unchanged", num(rep.unchanged as i64)),
+            ("merged", num(rep.merged.len() as i64)),
+            ("purged", num(rep.purged as i64)),
+            ("trashed_missing", num(rep.trashed_missing.len() as i64)),
         ]))
     }
 

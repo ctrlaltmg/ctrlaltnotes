@@ -17,6 +17,7 @@ pub mod import;
 pub mod json;
 pub mod knowledge;
 pub mod media;
+pub mod merge;
 pub mod policy;
 pub mod quick;
 pub mod sync;
@@ -128,5 +129,8 @@ pub mod fuzzing {
 pub use bundle::{bundle_plan, join_from_bundle, sync_bundle, BundleSync};
 pub use crypto::{KdfParams, KDF_DEFAULT, KDF_MIN};
 pub use error::{Result, VaultError};
-pub use sync::{apply_sync, plan_sync, scan_remote, sync_folder, RemoteScan, SyncPlan, SyncReport};
+pub use sync::{
+    apply_sync, plan_sync, scan_remote, sync_folder, RemoteScan, SyncPlan, SyncReport,
+    TOMBSTONE_KEEP_MS,
+};
 pub use vault::{FolderNode, NoteData, NoteEntry, Obj, Tree, Vault};

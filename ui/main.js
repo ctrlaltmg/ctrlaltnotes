@@ -43,15 +43,16 @@ export async function doSync(silent) {
   if (!silent) { await flush(); setStatus(tr('Syncing…')); }
   try {
     // `auto` calls do not count as user activity, so they never keep an idle vault unlocked
-    const r = await A('sync_now', silent ? { auto: true } : {}); const changed = r.pulled > 0 || r.conflicts > 0;
+    const r = await A('sync_now', silent ? { auto: true } : {}); const changed = r.pulled > 0 || r.conflicts > 0 || r.merged > 0 || r.trashed_missing > 0;
     if (changed || !silent) {
       await loadTree();
       if (S.sel && !S.dirty) { try { const n = await A('get_note', { id: S.sel }); if (!S.note || n.modified !== S.note.modified) { S.note = n; if (!silent) draw(); else { renderDoc(); } } } catch (_) { S.sel = null; S.note = null; } }
       if (silent) renderTree(); else draw();
     }
     setStatus(tr('Synced {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }), true);
-    if (!silent) toast([tr('Pushed {pushed}, pulled {pulled}', { pushed: r.pushed, pulled: r.pulled }), r.conflicts ? tr('{n} conflict copy', { n: r.conflicts }) : null, r.errors ? tr('{n} rejected file(s)', { n: r.errors }) : null].filter(Boolean).join(', '));
+    if (!silent) toast([tr('Pushed {pushed}, pulled {pulled}', { pushed: r.pushed, pulled: r.pulled }), r.merged ? tr('{n} edited on two devices, combined', { n: r.merged }) : null, r.conflicts ? tr('{n} conflict copy', { n: r.conflicts }) : null, r.errors ? tr('{n} rejected file(s)', { n: r.errors }) : null].filter(Boolean).join(', '));
     // shown even for automatic syncs: older copies should never appear on their own
+    if (r.trashed_missing) showToast(h('div', { class: 'toast', role: 'alert' }, tr('This device had not synced for more than 180 days. {n} item(s) deleted elsewhere in the meantime were moved to the trash here instead of coming back. Restore them from the trash if you still need them.', { n: r.trashed_missing })), 12000);
     if (r.rolled_back) showToast(h('div', { class: 'toast', role: 'alert' }, r.rolled_back === 1 ? tr('The sync folder had an older copy of 1 item than this device. The newer copy was kept. If you did not restore a backup, check who can change that folder.') : tr('The sync folder had older copies of {n} items than this device. The newer copies were kept. If you did not restore a backup, check who can change that folder.', { n: r.rolled_back })), 12000);
   } catch (e) { if (e.code !== 'locked') { setStatus(tr('Sync failed')); if (!silent) toast(e.message); } }
   finally { S.syncing = false; }

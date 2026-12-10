@@ -7,6 +7,9 @@ order: 18
 
 ## Unreleased
 
+* **Edits on two devices are combined.** When the same note was edited on two devices, sync now merges the two edits line by line against the text both last agreed on, instead of always keeping a conflict copy. Edits of the same or neighbouring lines still keep both versions as before; nothing is guessed and no conflict markers are written. Each device keeps that shared text encrypted in `bases/`, never synced.
+* **Deletion records are cleaned up** after 180 days, on the device and in the sync folder. A device away for longer moves what was deleted elsewhere (and not changed on it) to its trash rather than bringing it back.
+* Fuzzing: a new target, `merge3` (14 targets).
 * **Phones:** the sidebar is a drawer that closes when you tap beside it or open a note; the formatting toolbar is one line that scrolls sideways; bigger touch targets; **long press** opens the menu a right-click would (iOS has no right-click, so notes could not be renamed, moved or deleted there); a **New** button in the sidebar footer; fields no longer make iOS zoom in; the page keeps clear of the notch and the home bar.
 * The interface is split into ES modules (`ui/main.js` and ten others) instead of one 1,200-line script, and is **type-checked** with the TypeScript compiler (JSDoc, nothing is built), in the gate and CI. The checker found two missing imports from the split before any test did.
 * **Languages:** the app is now in English, Portuguese, Spanish, French and German. It follows the system language by default; Settings → Appearance → Language picks another (kept app-wide, like the theme). Every string goes through `tr()`; `docs/translations/template.json` lists all 342, and the gate checks each translation (no unknown strings, same placeholders).

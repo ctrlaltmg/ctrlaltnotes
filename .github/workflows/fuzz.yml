@@ -28,8 +28,8 @@ env:
 jobs:
   fuzz:
     runs-on: ubuntu-24.04
-    # 13 targets: 13 x 10 min on the weekly run, 13 x 2 min on pull requests, plus the build
-    timeout-minutes: ${{ github.event_name == 'schedule' && 150 || 45 }}
+    # 14 targets: 14 x 10 min on the weekly run, 14 x 2 min on pull requests, plus the build
+    timeout-minutes: ${{ github.event_name == 'schedule' && 165 || 45 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
