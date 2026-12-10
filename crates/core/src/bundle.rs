@@ -14,11 +14,11 @@
 //!   accident detector (truncated download), NOT a security control.
 //! * Object file names are derived from the id inside each object header, never from
 //!   attacker-controlled names, so a hostile bundle cannot write outside the staging directory.
-//! * Merging reuses `sync_folder`, so there is exactly one merge implementation.
+//! * Merging reuses the folder sync (`sync_dir`), so there is exactly one merge implementation.
 use crate::crypto::{is_obj_name, random_bytes, HEADER_LEN, MAGIC, MAX_FILE_BYTES};
 use crate::error::{Result, VaultError};
 use crate::fsutil::{mkdir_private, read_capped, write_atomic};
-use crate::sync::{sync_folder, SyncReport};
+use crate::sync::{sync_dir, SyncReport};
 use crate::vault::{parse_header, Vault};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -156,7 +156,7 @@ pub fn sync_bundle(vault: &mut Vault, bundle_path: &Path) -> Result<SyncReport> 
     if bundle_path.exists() {
         unpack(&read_capped(bundle_path, MAX_BUNDLE_BYTES)?, &remote)?;
     }
-    let rep = sync_folder(vault, &remote)?;
+    let rep = sync_dir(vault, &remote, false)?;
     write_atomic(bundle_path, &pack(&remote)?)?;
     Ok(rep)
 }

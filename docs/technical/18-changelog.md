@@ -7,6 +7,7 @@ order: 18
 
 ## Unreleased
 
+* Faster sync: files in the sync folder that did not change since the last sync are no longer read and decrypted again (size, time and clock remembered in the sealed `state.can`). Every file is still read in full at least once a day. Sync no longer re-reads the whole local vault after each run. `sync_now` reports the skipped files as `unchanged`.
 * Much less memory: saved versions and attachments stay on disk after unlock and are decrypted only when opened. Their size and a fingerprint are kept so sync, lists and export work as before; a file changed on disk after unlock is refused when opened.
 * Tests: a sample vault written by each released version (0.1.0-alpha.1, alpha.2 and alpha.3, built from their tags) must open, read back exactly and accept edits with today's code, by password and by recovery key (`crates/core/tests/old_vaults.rs`).
 * CI: a new `browser suites` job runs the end-to-end UI, import, Markdown feature and Markdown robustness tests on every pull request, with Playwright pinned by hash (`tests/requirements.txt`).

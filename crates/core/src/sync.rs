@@ -20,7 +20,7 @@ use crate::fsutil::{mkdir_private, read_capped, write_atomic};
 use crate::vault::{
     body_eq, fp, header_bytes, now_ms, parse_header, pending_acceptable, text_fp, Obj, Vault,
 };
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -38,6 +38,8 @@ pub struct SyncReport {
     /// restoring old file versions, a restored backup, or a rollback attack). The newer copy
     /// was kept and written back; the user is told, because this should not happen by itself.
     pub rolled_back: Vec<String>,
+    /// Files not read again: neither they nor the local copy changed since the last sync.
+    pub unchanged: usize,
 }
 
 fn same_content(a: &Obj, b: &Obj) -> bool {
@@ -94,6 +96,12 @@ fn text_differs(a: &Obj, b: &Obj) -> bool {
 }
 
 pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
+    sync_dir(vault, remote_dir, true)
+}
+
+/// `cache`: skip files unchanged since the last sync with this folder. Off for a bundle,
+/// whose files are unpacked fresh each time; it then leaves the folder's cache as it is.
+pub(crate) fn sync_dir(vault: &mut Vault, remote_dir: &Path, cache: bool) -> Result<SyncReport> {
     vault.key()?;
     let mut rep = SyncReport::default();
     let robj = remote_dir.join("objects");
@@ -132,6 +140,20 @@ pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
         }
     }
 
+    // ---- which remote files changed since this device last read them
+    let dir_key = remote_dir.to_string_lossy().into_owned();
+    let now = now_ms();
+    let full =
+        !cache || vault.state.seen_dir != dir_key || now - vault.state.full_check > FULL_CHECK_MS;
+    if full && cache {
+        vault.state.seen.clear();
+        vault.state.seen_dir = dir_key;
+    }
+    // (size, mtime ns) of every remote file, taken BEFORE it is read
+    let mut stats: HashMap<String, (i64, i64)> = HashMap::new();
+    // files skipped because neither they nor the local copy changed since the last sync
+    let mut unchanged: HashSet<String> = HashSet::new();
+
     // ---- read remote objects (keep the exact verified bytes: no re-read, no TOCTOU)
     let mut remote_objs: BTreeMap<String, (Obj, Vec<u8>)> = BTreeMap::new();
     let mut blocked: HashSet<String> = HashSet::new();
@@ -147,6 +169,22 @@ pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
         }
         let p = robj.join(&name);
         let stem = name[..32].to_string();
+        if let Some(st) = file_stat(&p) {
+            stats.insert(stem.clone(), st);
+            let same = !full
+                && vault.state.seen.get(&stem).is_some_and(|&(sz, mt, w, c)| {
+                    (sz, mt) == st
+                        && vault
+                            .objs
+                            .get(&stem)
+                            .is_some_and(|l| (l.hlc.0, l.hlc.1) == (w, c))
+                });
+            if same {
+                unchanged.insert(stem);
+                rep.unchanged += 1;
+                continue;
+            }
+        }
         match read_capped(&p, MAX_FILE_BYTES) {
             Ok(bytes) => match vault.parse_object_bytes(&stem, &bytes) {
                 Ok(o) => {
@@ -172,7 +210,7 @@ pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
         .collect();
 
     for oid in all_ids {
-        if blocked.contains(&oid) {
+        if blocked.contains(&oid) || unchanged.contains(&oid) {
             continue;
         }
         let l = local_objs.get(&oid);
@@ -255,13 +293,65 @@ pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
             write_atomic(&vault.objects_dir().join(format!("{oid}.can")), bytes)?;
             record_synced(vault, ro);
             vault.observe_hlc(&ro.hlc);
+            vault.adopt_pulled(ro.clone());
             rep.pulled.push(oid);
         }
     }
 
+    // ---- remember the remote files that now hold exactly the local copy. Only files read
+    // (or skipped) in this pass, with the size and time taken before reading, and only once
+    // they are a few seconds old: a file rewritten within the clock's resolution could keep
+    // its size and time, so a fresh one is read again next time ("racily clean", as in git).
+    let pushed: HashSet<&String> = rep.pushed.iter().collect();
+    let settled = now - SETTLE_MS;
+    let mut seen = BTreeMap::new();
+    for (oid, &(sz, mt)) in &stats {
+        if pushed.contains(oid) || blocked.contains(oid) || mt / 1_000_000 > settled {
+            continue;
+        }
+        let Some(l) = vault.objs.get(oid) else {
+            continue;
+        };
+        let remote_hlc = match remote_objs.get(oid) {
+            Some((r, _)) => Some(&r.hlc),
+            None if unchanged.contains(oid) => Some(&l.hlc),
+            None => None,
+        };
+        if remote_hlc == Some(&l.hlc) {
+            seen.insert(oid.clone(), (sz, mt, l.hlc.0, l.hlc.1));
+        }
+    }
+    if cache {
+        vault.state.seen = seen;
+        if full {
+            vault.state.full_check = now;
+        }
+    }
     vault.save_state()?;
-    vault.reload()?;
     Ok(rep)
+}
+
+/// A remote file is read again in full at least this often, so a file damaged or replaced
+/// in the sync folder without changing its size and time is still found and reported.
+const FULL_CHECK_MS: i64 = 24 * 60 * 60 * 1000;
+/// Files changed more recently than this are not trusted to the size-and-time check.
+const SETTLE_MS: i64 = 3000;
+
+/// (size, modification time in ns) of a plain file.
+fn file_stat(p: &Path) -> Option<(i64, i64)> {
+    let m = fs::symlink_metadata(p).ok()?;
+    if !m.is_file() {
+        return None;
+    }
+    let t = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some((
+        i64::try_from(m.len()).ok()?,
+        i64::try_from(t.as_nanos()).ok()?,
+    ))
 }
 
 /// Keep the losing side of an edit conflict as a visible, separate note.

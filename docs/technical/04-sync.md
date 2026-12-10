@@ -46,6 +46,7 @@ Every object carries a hybrid logical clock `hlc = (wall_ms, counter, device)`.
 * Joining checks that the folder's notes open with the key its header gives; otherwise nothing is set up.
 * When a side holds a copy **older than the last sync** (step 6 above), the report lists it as `rolled_back` and the app shows a warning: this happens when a cloud provider restores old file versions, after restoring a backup, or in a rollback attack. The newer copy is kept and written back.
 * The bytes verified are the bytes copied.
+* **Only changed files are read.** For every file in the sync folder the device remembers, inside its sealed `state.can`, the file's size and modification time when it last read it and the clock of what it held. A file whose size and time are unchanged, while the local copy still has that clock, is not read or decrypted again: the two are known to be the same. Anything else (a new, changed or removed file, or a local edit) goes through the full rules above. Files are trusted to this check only once they are 3 seconds old, so a file rewritten within the clock's resolution is read again ("racily clean", as in git). A file that is skipped is never used, so it cannot change local notes. At least once a day, and whenever the sync folder changes, every file is read and authenticated again, so a file damaged or replaced in a way that kept its size and time is still reported. Bundle sync does not use or change this record.
 
 ## Password change propagation
 

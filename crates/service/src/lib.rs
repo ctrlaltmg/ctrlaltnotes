@@ -970,6 +970,7 @@ impl Service {
                     ("conflicts", num(rep.conflicts.len() as i64)),
                     ("errors", num(rep.errors.len() as i64)),
                     ("rolled_back", num(rep.rolled_back.len() as i64)),
+                    ("unchanged", num(rep.unchanged as i64)),
                 ]))
             }
             "set_sync" => {

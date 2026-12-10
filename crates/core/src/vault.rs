@@ -611,6 +611,15 @@ pub(crate) struct SyncState {
     /// Fingerprints of each object's text and of its place/flags at the last sync, so sync
     /// can merge a change made on one device with a different change made on another.
     pub bases: BTreeMap<String, String>,
+    /// The sync folder the `seen` entries belong to.
+    pub seen_dir: String,
+    /// For each object: the size and modification time (ns) of its file in the sync folder
+    /// when this device last read it, and the clock of what the file held. While the file
+    /// still has that size and time and the local copy still has that clock, the two are
+    /// the same and sync does not read or decrypt the file again.
+    pub seen: BTreeMap<String, (i64, i64, i64, i64)>,
+    /// When sync last read every file (ms). At least once a day it reads them all again.
+    pub full_check: i64,
 }
 
 impl SyncState {
@@ -631,6 +640,16 @@ impl SyncState {
             b.insert(k.clone(), vs(v));
         }
         m.insert("bases".to_string(), Value::Object(b));
+        m.insert("seen_dir".to_string(), vs(&self.seen_dir));
+        let mut sn = Map::new();
+        for (k, (a, b, c, d)) in &self.seen {
+            sn.insert(
+                k.clone(),
+                Value::Array(vec![vi(*a), vi(*b), vi(*c), vi(*d)]),
+            );
+        }
+        m.insert("seen".to_string(), Value::Object(sn));
+        m.insert("full_check".to_string(), vi(self.full_check));
         Value::Object(m)
     }
 
@@ -672,6 +691,23 @@ impl SyncState {
                 }
             }
         }
+        if let Some(d) = get_str(m, "seen_dir") {
+            if d.len() <= 4096 {
+                st.seen_dir = d.to_string();
+            }
+        }
+        if let Some(s) = m.get("seen").and_then(|s| s.as_object()) {
+            for (k, val) in s.iter() {
+                let a: Vec<i64> = val
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|x| x.as_i64()).collect())
+                    .unwrap_or_default();
+                if is_hex32(k) && a.len() == 4 {
+                    st.seen.insert(k.clone(), (a[0], a[1], a[2], a[3]));
+                }
+            }
+        }
+        st.full_check = m.get("full_check").and_then(|x| x.as_i64()).unwrap_or(0);
         st
     }
 }
@@ -1033,6 +1069,12 @@ impl Vault {
         Ok(bad)
     }
 
+    /// Take an object sync just copied from the sync folder (already authenticated).
+    pub(crate) fn adopt_pulled(&mut self, mut o: Obj) {
+        stub_out(&mut o);
+        self.objs.insert(o.id.clone(), o);
+    }
+
     pub(crate) fn object_bytes(&self, oid: &str) -> Result<Vec<u8>> {
         if !is_hex32(oid) {
             return Err(VaultError::other("bad object id"));
@@ -1068,6 +1110,12 @@ impl Vault {
     /// `put` for sync code (conflict copies).
     pub(crate) fn put_synced(&mut self, o: Obj) -> Result<Obj> {
         self.put(o)
+    }
+
+    /// Make the next sync read every file in the sync folder again (tests; normally daily).
+    #[doc(hidden)]
+    pub fn force_full_sync_check(&mut self) {
+        self.state.full_check = 0;
     }
 
     /// Bytes of text and attachment data held in memory (tests check versions and attachments
