@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Folder-based sync. The "remote" is just a directory that a cloud client mirrors
-//! (Proton Drive, iCloud Drive, Dropbox, Syncthing, ...). It only ever holds ciphertext.
+//! (Proton Drive, iCloud Drive, Dropbox, OneDrive, Google Drive, ...). It only ever holds ciphertext.
 //!
 //! Merge rules per object id (hybrid logical clock = (wall_ms, counter, device)):
 //!   * identical clock                       -> nothing to do

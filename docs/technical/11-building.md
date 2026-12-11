@@ -156,20 +156,34 @@ The release workflow signs when the repository is set up for it, and stays unsig
 
 **Linux.** `.deb`, `.rpm` and `.AppImage` install without a signature warning; the checksums and build attestations let anyone verify them.
 
-**Phones.** Apps installed from the App Store, TestFlight or Google Play show no warning; that needs an Apple Developer Program membership and a Google Play developer account (25 USD once), and the store signing keys. An APK installed from a website always asks the user to allow installs from that source, whoever signed it.
+**Android (the project's own key).** Android installs only signed apps, and every update must be signed by the **same key**: a lost key means users must uninstall (losing their notes on the phone) to get updates. So the key is created once, on a trusted machine, and backed up offline (a password manager or an encrypted USB drive).
+1. Create the key (JDK `keytool`, e.g. the one inside Android Studio; it asks for a password; use a long random one):
+   ```bash
+   keytool -genkeypair -keystore ctrlaltnotes-release.p12 -storetype PKCS12 -alias ctrlaltnotes -keyalg EC -groupname secp256r1 -sigalg SHA256withECDSA -validity 10000 -dname "CN=CtrlAltNotes"
+   ```
+2. Secrets of the `release` environment: `ANDROID_KEYSTORE_B64` (`base64 -i ctrlaltnotes-release.p12 | gh secret set ANDROID_KEYSTORE_B64 --env release`) and `ANDROID_KEYSTORE_PASSWORD`. Repository variable `ANDROID_KEY_ALIAS` = `ctrlaltnotes`.
+3. The release then builds one `.apk` for phones, tablets, foldables and Chromebooks (arm64, armv7, x86_64), checks its signature with `apksigner`, and prints the certificate's SHA-256 in the release notes so anyone can check updates come from the same key. The key file only exists on the runner for the build, with owner-only permissions, and is deleted after.
+
+An APK from a website always asks the user once to allow installs from that app (their browser or file manager), whoever signed it; only Google Play avoids that (25 USD once, plus Google's identity checks).
+
+**iPhone and iPad (TestFlight).** Apple only installs apps from the App Store or TestFlight, so there is no iOS file in the release. With the Apple Developer Program set up as for macOS:
+1. In App Store Connect, create the app with the bundle id `app.ctrlaltnotes`, and a TestFlight group with a public link.
+2. The API key from the macOS steps needs the **App Manager** role (or create a second key with it).
+3. Repository variable `IOS_TESTFLIGHT` = `true`. Each release then builds for iPhone and iPad, lets Xcode sign it with the API key (no certificate is stored), and uploads it to TestFlight. After Apple's beta review, testers install it through the TestFlight app with the public link.
 
 ## Releases
 
 Releases are built only by `.github/workflows/release.yml`, never on a laptop:
 
-1. Update the version in every `Cargo.toml` and in `app/tauri.conf.json`, and add the changelog entry. Run `./scripts/check.sh`.
+1. Update the version in every `Cargo.toml` and in `app/tauri.conf.json`, raise `versionCode` in `app/tauri.android.conf.json` by one (Android refuses an update with the same or a lower number), and add the changelog entry. Run `./scripts/check.sh`.
 2. Commit, then create a **signed** tag and push it: `git tag -s v0.1.0-alpha.1 -m "v0.1.0-alpha.1"`, then `git push origin v0.1.0-alpha.1`.
 3. The workflow:
    * runs the tests on macOS, Windows and Linux;
-   * builds the macOS universal `.dmg`, the Windows NSIS installer, the Linux `.deb`, `.rpm` and AppImage, and the web binaries;
+   * builds the macOS universal `.dmg`, the Windows NSIS installer, the Linux `.deb`, `.rpm` and AppImage, and the Android `.apk` (when its key is set up);
+   * uploads the iPhone and iPad build to TestFlight (when `IOS_TESTFLIGHT` is set);
    * writes `SHA256SUMS` and a CycloneDX SBOM;
    * creates a build-provenance attestation for every file;
    * opens a **draft pre-release**.
 4. Review the draft (files, notes), then publish it.
 
-The Windows build produces only the NSIS installer: the MSI format can't carry a pre-release version such as `-alpha.1`. Code signing (Apple Developer ID with notarization, Windows Authenticode) is not set up yet; until it is, users verify downloads with `gh attestation verify` or `SHA256SUMS`.
+The Windows build produces only the NSIS installer: the MSI format can't carry a pre-release version such as `-alpha.1`. Until macOS and Windows signing is set up (above), users verify downloads with `gh attestation verify` or `SHA256SUMS`.

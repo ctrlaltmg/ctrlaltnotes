@@ -202,7 +202,7 @@ export default {
  "No notes with this tag.": "Ninguna nota con esta etiqueta.",
  "No notes yet.": "Aún no hay notas.",
  "No tags yet. Write #tag anywhere in a note.": "Aún no hay etiquetas. Escriba #etiqueta en cualquier parte de una nota.",
- "Not available in this window. Use a browser with WebAuthn support.": "No disponible en esta ventana. Use un navegador compatible con WebAuthn.",
+ "Not available on this device. Your password and recovery key still work.": "No disponible en este dispositivo. Su contraseña y su clave de recuperación siguen funcionando.",
  "Not available on phones yet: phones cannot share a folder with your cloud app. Notes stay on this phone, encrypted.": "Aún no disponible en móviles: un móvil no puede compartir una carpeta con su aplicación de nube. Las notas se quedan en este móvil, cifradas.",
  "Not set": "Sin definir",
  "Note actions": "Acciones de la nota",

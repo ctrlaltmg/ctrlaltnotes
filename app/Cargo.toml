@@ -1,6 +1,6 @@
 [package]
 name = "ctrlaltnotes-desktop"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 edition = "2021"
 rust-version = "1.80"
 description = "CtrlAltNotes native app for macOS, Windows, Linux, iOS and Android (Tauri 2 shell around the shared Rust backend)"

@@ -70,7 +70,7 @@ export function openSettings() {
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Language')), h('small', {}, tr('The language of the app. System follows your computer or phone.'))), lang));
     /* Security */
     const quickRow = h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Security key / fingerprint unlock')),
-      h('small', {}, !window.CANQuick.supported() ? tr('Not available in this window. Use a browser with WebAuthn support.') : S.quick ? tr('Enabled. Your password and recovery key still work.') : tr('Unlock with a YubiKey, Touch ID or Windows Hello instead of typing the password.'))),
+      h('small', {}, !window.CANQuick.supported() ? tr('Not available on this device. Your password and recovery key still work.') : S.quick ? tr('Enabled. Your password and recovery key still work.') : tr('Unlock with a YubiKey, Touch ID or Windows Hello instead of typing the password.'))),
       window.CANQuick.supported() ? h('button', { onclick: S.quick ? removeQuick : enrollQuick }, S.quick ? tr('Remove') : tr('Set up…')) : null);
     body.append(h('h3', {}, tr('Security')),
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Password')), h('small', {}, tr('Changing it issues a new recovery key and removes security-key unlock.'))), h('button', { onclick: () => { close(); changePassword(); } }, tr('Change…'))),
