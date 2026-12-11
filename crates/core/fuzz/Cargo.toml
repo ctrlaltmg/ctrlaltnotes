@@ -110,3 +110,17 @@ path = "fuzz_targets/zip_export.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "chunk_and_keys"
+path = "fuzz_targets/chunk_and_keys.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "merge3"
+path = "fuzz_targets/merge3.rs"
+test = false
+doc = false
+bench = false

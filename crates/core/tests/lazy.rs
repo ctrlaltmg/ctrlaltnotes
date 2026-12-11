@@ -89,7 +89,7 @@ fn versions_open_on_demand_and_restore() {
 }
 
 #[test]
-fn an_attachment_swapped_on_disk_after_unlock_is_refused() {
+fn an_attachment_part_swapped_on_disk_after_unlock_is_refused() {
     let d = tempdir().unwrap();
     let dir = d.path().join("v");
     let (mut v, _) = new_vault(&dir);
@@ -98,13 +98,47 @@ fn an_attachment_swapped_on_disk_after_unlock_is_refused() {
     let b = v.add_attachment(&n, "b.png", &png(2, 100)).unwrap().id;
     drop(v);
     let v = Vault::unlock(&dir, Some(pw()), None).unwrap();
+    // the two attachments' parts (type byte 'C' in the unencrypted header)
+    let parts: Vec<std::path::PathBuf> = objects(&dir)
+        .into_iter()
+        .filter(|p| std::fs::read(p).unwrap()[4] == b'C')
+        .collect();
+    assert_eq!(parts.len(), 2);
+    let keep = std::fs::read(&parts[0]).unwrap();
+    // one part's (valid, same-key) file put under the other's name
+    std::fs::copy(&parts[1], &parts[0]).unwrap();
+    let ok = [&a, &b]
+        .iter()
+        .filter(|i| v.get_attachment(i).is_ok())
+        .count();
+    assert_eq!(ok, 1, "a part under another part's name was accepted");
+    std::fs::write(&parts[0], &keep).unwrap();
+    assert!(v.get_attachment(&a).is_ok() && v.get_attachment(&b).is_ok());
+}
+
+#[test]
+fn a_saved_version_swapped_on_disk_after_unlock_is_refused() {
+    let d = tempdir().unwrap();
+    let dir = d.path().join("v");
+    let (mut v, _) = new_vault(&dir);
+    let n = v.create_note("One", "first", None).unwrap();
+    v.update_note(&n, Some("second"), None).unwrap();
+    let m = v.create_note("Two", "other first", None).unwrap();
+    v.update_note(&m, Some("other second"), None).unwrap();
+    drop(v);
+    let v = Vault::unlock(&dir, Some(pw()), None).unwrap();
+    let rn = v.list_revisions(&n).unwrap()[0].id.clone();
+    let rm = v.list_revisions(&m).unwrap()[0].id.clone();
     let objs = dir.join("objects");
-    let old_a = std::fs::read(objs.join(format!("{a}.can"))).unwrap();
-    // the other attachment's (valid, same-key) file put under this one's name
-    std::fs::copy(objs.join(format!("{b}.can")), objs.join(format!("{a}.can"))).unwrap();
-    assert!(v.get_attachment(&a).is_err(), "a renamed file was accepted");
-    std::fs::write(objs.join(format!("{a}.can")), &old_a).unwrap();
-    assert!(v.get_attachment(&a).is_ok(), "the real file opens again");
+    let keep = std::fs::read(objs.join(format!("{rn}.can"))).unwrap();
+    std::fs::copy(
+        objs.join(format!("{rm}.can")),
+        objs.join(format!("{rn}.can")),
+    )
+    .unwrap();
+    assert!(v.get_revision(&rn).is_err(), "a renamed file was accepted");
+    std::fs::write(objs.join(format!("{rn}.can")), &keep).unwrap();
+    assert_eq!(v.get_revision(&rn).unwrap().1, "first");
 }
 
 #[test]

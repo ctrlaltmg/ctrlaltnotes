@@ -245,6 +245,26 @@ fn change_password_flow() {
 }
 
 #[test]
+fn rotate_key_flow() {
+    let (_d, s) = setup();
+    call(&s, "create_vault", json!({"password": PW})).unwrap();
+    let n = call(&s, "create_note", json!({"title": "Keep", "body": "me"})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(call(&s, "rotate_key", json!({"password": "nope nope nope nope"})).is_err());
+    let r = call(&s, "rotate_key", json!({"password": PW})).unwrap();
+    let rec = r["recovery_key"].as_str().unwrap().to_string();
+    assert!(rec.len() > 40);
+    call(&s, "lock", json!({})).unwrap();
+    call(&s, "unlock", json!({"recovery": rec})).unwrap();
+    assert_eq!(
+        call(&s, "get_note", json!({"id": n})).unwrap()["body"],
+        "me"
+    );
+}
+
+#[test]
 fn paths_only_come_from_the_host_never_from_the_ui() {
     let (d, s) = setup();
     call(&s, "create_vault", json!({"password": PW})).unwrap();
@@ -746,6 +766,31 @@ fn theme_defaults_to_dark_persists_and_is_validated() {
 }
 
 #[test]
+fn language_defaults_to_system_persists_and_is_validated() {
+    let d = tempdir().unwrap();
+    let s = Service::new(desktop_cfg(d.path()));
+    assert_eq!(call(&s, "status", json!({})).unwrap()["language"], "system");
+    assert!(call(&s, "set_language", json!({"language": "xx"})).is_err());
+    assert!(call(&s, "set_language", json!({"language": "../pt"})).is_err());
+    assert!(call(&s, "set_language", json!({"language": 1})).is_err());
+    call(&s, "set_language", json!({"language": "pt"})).unwrap();
+    drop(s);
+    let s2 = Service::new(desktop_cfg(d.path()));
+    assert_eq!(call(&s2, "status", json!({})).unwrap()["language"], "pt");
+    // a hand-edited app file with an unknown code falls back to the system language
+    std::fs::write(
+        d.path().join("app.json"),
+        r#"{"theme":"dark","language":"<script>"}"#,
+    )
+    .unwrap();
+    let s3 = Service::new(desktop_cfg(d.path()));
+    assert_eq!(
+        call(&s3, "status", json!({})).unwrap()["language"],
+        "system"
+    );
+}
+
+#[test]
 fn open_vault_folder_needs_a_host_picker() {
     let d = tempdir().unwrap();
     let s = Service::new(cfg(d.path())); // web-like host: cannot pick paths
@@ -1148,4 +1193,67 @@ fn export_download_with_attachments_is_a_zip_counting_notes() {
         "a note with files is zipped"
     );
     assert_eq!(d["count"], json!(1));
+}
+
+// ------------------------------------------------------------------ events and sleep
+fn listen(s: &Service) -> Arc<std::sync::Mutex<Vec<(String, Value)>>> {
+    let got = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let g = got.clone();
+    s.set_event_sink(Some(Box::new(move |name: &str, data: Value| {
+        g.lock().unwrap().push((name.to_string(), data));
+    })));
+    got
+}
+
+#[test]
+fn the_idle_lock_counts_time_the_device_spent_asleep() {
+    // macOS and iOS stop the monotonic clock during sleep: a laptop closed for an hour must
+    // still wake up locked
+    let (_d, s) = unlocked();
+    let got = listen(&s);
+    s.pretend_slept(Duration::from_secs(3600));
+    s.tick();
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+    assert_eq!(
+        got.lock().unwrap().as_slice(),
+        &[("locked".to_string(), json!({"reason": "idle"}))]
+    );
+}
+
+#[test]
+fn a_short_sleep_or_a_clock_set_back_does_not_lock() {
+    let (_d, s) = unlocked();
+    s.pretend_slept(Duration::from_secs(30));
+    s.tick();
+    assert!(call(&s, "tree", json!({})).is_ok());
+}
+
+#[test]
+fn coming_back_to_the_front_locks_first_then_tells_the_ui() {
+    let (_d, s) = unlocked();
+    let got = listen(&s);
+    s.app_backgrounded();
+    s.pretend_slept(Duration::from_secs(3600));
+    s.app_foregrounded();
+    let names: Vec<String> = got.lock().unwrap().iter().map(|(n, _)| n.clone()).collect();
+    assert_eq!(names, ["background", "locked", "foreground"]);
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+}
+
+#[test]
+fn events_carry_no_note_content_and_a_user_lock_sends_none() {
+    let (_d, s) = unlocked();
+    new_note(&s, "Secret title", "secret body");
+    let got = listen(&s);
+    call(&s, "lock", json!({})).unwrap();
+    assert!(got.lock().unwrap().is_empty(), "the UI that locked knows");
+    call(&s, "unlock", json!({"password": PW})).unwrap();
+    s.lock_now();
+    s.app_backgrounded();
+    s.app_foregrounded();
+    let all = format!("{:?}", got.lock().unwrap());
+    assert!(!all.contains("Secret") && !all.contains("secret"), "{all}");
+    s.set_event_sink(None);
+    s.app_backgrounded();
+    assert_eq!(got.lock().unwrap().len(), 3, "no listener, no events");
 }

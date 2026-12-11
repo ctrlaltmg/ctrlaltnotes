@@ -32,6 +32,8 @@ security key secret ─HKDF(vault_id,"…/quick")► KEK_q ───┘        �
 
 * The **master key** is random and never derived from the password, so a password change re-wraps one key and re-encrypts **no** note (O(1)).
 * A new **recovery key** is issued on every password change.
+* **Replacing the master key** (Settings → Encryption key, command `rotate_key`, password required) creates a new random key, writes a version 2 header that wraps it (new recovery key, quick-unlock slots removed) and carries the earlier keys sealed under the new one, then writes every object again under the new key (attachments as new parts; the old parts are removed here and, at the next sync, from the sync folder). The header is written first, so after a crash everything still opens with the earlier key it carries and is written again at the next unlock. Someone with an earlier key (an old copy of the header and the password, an old recovery key or quick-unlock secret) can read neither the new key nor anything written after.
+* Another device **adopts** a replaced key at its next unlock after syncing, only if the new header authenticates under the user's password or recovery key **and** carries, sealed under its new key, a key that opens this device's own data (`state.can` or local notes). A header that authenticates but has another key and no such proof is ignored, as before. Objects written under an earlier key (by a device that had not switched yet) open with the earlier keys and are written again under the current key at unlock.
 * Per-file subkeys mean a nonce collision in one file cannot affect another.
 
 ## Note lock (a second password on one note)
