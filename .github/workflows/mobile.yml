@@ -1,0 +1,89 @@
+# Phone builds: the same app for Android and iOS, built from the generated projects with the
+# app's security settings applied (scripts/mobile-project.sh). Debug builds only, kept for
+# 7 days, for trying the app in an emulator or simulator; nothing is signed for a store.
+# Same hardening as ci.yml: actions pinned to a commit, read-only token, no kept credentials,
+# the exact Rust from rust-toolchain.toml and a pinned Tauri CLI.
+name: mobile
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  TAURI_CLI: 2.12.4
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain and Android targets
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Tauri CLI
+        run: cargo install tauri-cli --version "$TAURI_CLI" --locked
+      - name: Create the Android project (with the security settings)
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          scripts/mobile-project.sh android
+      - name: Build (debug, arm64 and x86_64 emulators)
+        working-directory: app
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo tauri android build --debug --apk --target aarch64 --target x86_64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ctrlaltnotes-android-debug
+          path: app/gen/android/app/build/outputs/apk/**/*.apk
+          retention-days: 7
+          if-no-files-found: error
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain and iOS simulator target
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Tauri CLI and xcodegen
+        run: |
+          cargo install tauri-cli --version "$TAURI_CLI" --locked
+          brew install xcodegen
+      - name: Create the iOS project
+        run: scripts/mobile-project.sh ios
+      - name: Build (debug, simulator)
+        working-directory: app
+        run: cargo tauri ios build --debug --target aarch64-sim
+      - name: Rust library for iPhones compiles
+        working-directory: app
+        run: cargo build --lib --locked --target aarch64-apple-ios
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ctrlaltnotes-ios-simulator-debug
+          path: app/gen/apple/build/**/*.app
+          retention-days: 7
+          if-no-files-found: warn

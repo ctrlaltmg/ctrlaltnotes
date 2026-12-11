@@ -5,7 +5,7 @@
 //! and never trusts a file it did not read.
 mod common;
 use common::*;
-use ctrlaltnotes_core::{sync_bundle, sync_folder, Vault};
+use ctrlaltnotes_core::{apply_sync, plan_sync, scan_remote, sync_bundle, sync_folder, Vault};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 use tempfile::tempdir;
@@ -151,4 +151,64 @@ fn a_bundle_sync_leaves_the_folder_cache_alone() {
     sync_bundle(&mut a, &bundle).unwrap();
     sync_bundle(&mut a, &bundle).unwrap();
     assert_eq!(sync_folder(&mut a, &cloud).unwrap().unchanged, 20);
+}
+
+// ---- the phases of a sync, with edits in between (the app reads the folder without its lock)
+
+#[test]
+fn edits_made_while_the_folder_is_read_are_kept_and_synced() {
+    let (_d, mut a, mut b, cloud) = two();
+    age(&cloud, 60);
+    sync_folder(&mut a, &cloud).unwrap();
+    sync_folder(&mut b, &cloud).unwrap();
+    let ids: Vec<String> = a
+        .list_tree()
+        .unwrap()
+        .notes
+        .iter()
+        .map(|n| n.id.clone())
+        .collect();
+    // b changes note 1 in the cloud
+    b.update_note(&ids[1], Some("from b"), None).unwrap();
+    sync_folder(&mut b, &cloud).unwrap();
+    // a reads the folder, and meanwhile edits note 0 (skipped as unchanged) and note 1
+    let plan = plan_sync(&a, &cloud, true).unwrap();
+    let scan = scan_remote(plan).unwrap();
+    a.update_note(&ids[0], Some("a, during sync"), None)
+        .unwrap();
+    a.update_note(&ids[1], Some("a too"), None).unwrap();
+    let r = apply_sync(&mut a, scan).unwrap();
+    assert!(r.pushed.contains(&ids[0]), "{r:?}");
+    assert_eq!(
+        r.conflicts.len(),
+        1,
+        "both edited note 1: one conflict copy"
+    );
+    sync_folder(&mut b, &cloud).unwrap();
+    assert_eq!(b.get_note(&ids[0]).unwrap().body, "a, during sync");
+    let both: Vec<String> = [&a, &b]
+        .iter()
+        .map(|v| v.get_note(&ids[1]).unwrap().body)
+        .collect();
+    assert_eq!(both[0], both[1], "devices agree on note 1");
+}
+
+#[test]
+fn a_vault_locked_while_the_folder_is_read_merges_nothing() {
+    let (_d, mut a, mut b, cloud) = two();
+    let id = b.list_tree().unwrap().notes[0].id.clone();
+    b.update_note(&id, Some("from b"), None).unwrap();
+    sync_folder(&mut b, &cloud).unwrap();
+    let scan = scan_remote(plan_sync(&a, &cloud, true).unwrap()).unwrap();
+    a.lock();
+    assert!(apply_sync(&mut a, scan).is_err());
+}
+
+#[test]
+fn a_read_from_one_vault_is_never_merged_into_another() {
+    let (d, a, _b, cloud) = two();
+    let (mut other, _) = new_vault(&d.path().join("other"));
+    let scan = scan_remote(plan_sync(&a, &cloud, true).unwrap()).unwrap();
+    assert!(apply_sync(&mut other, scan).is_err());
+    assert!(other.list_tree().unwrap().notes.is_empty());
 }

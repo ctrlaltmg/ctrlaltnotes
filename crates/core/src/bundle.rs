@@ -14,11 +14,11 @@
 //!   accident detector (truncated download), NOT a security control.
 //! * Object file names are derived from the id inside each object header, never from
 //!   attacker-controlled names, so a hostile bundle cannot write outside the staging directory.
-//! * Merging reuses the folder sync (`sync_dir`), so there is exactly one merge implementation.
+//! * Merging reuses the folder sync (`plan_sync`, `scan_remote`, `apply_sync`), so there is exactly one merge implementation.
 use crate::crypto::{is_obj_name, random_bytes, HEADER_LEN, MAGIC, MAX_FILE_BYTES};
 use crate::error::{Result, VaultError};
 use crate::fsutil::{mkdir_private, read_capped, write_atomic};
-use crate::sync::{sync_dir, SyncReport};
+use crate::sync::{apply_sync, plan_sync, scan_remote, RemoteScan, SyncPlan, SyncReport};
 use crate::vault::{parse_header, Vault};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -149,14 +149,51 @@ pub fn join_from_bundle(path: &Path, bundle_path: &Path, password: &str) -> Resu
 
 /// Merge the bundle file (if it exists) into the vault, then rewrite it with the merged result.
 pub fn sync_bundle(vault: &mut Vault, bundle_path: &Path) -> Result<SyncReport> {
+    let (b, plan) = bundle_plan(vault, bundle_path)?;
+    let scan = b.scan(plan)?;
+    let rep = apply_sync(vault, scan)?;
+    b.finish()?;
+    Ok(rep)
+}
+
+/// A bundle sync in phases, like the folder sync (`plan_sync`, `scan_remote`, `apply_sync`):
+/// reading the bundle and writing it back need no vault, so they can run outside the app's lock.
+pub struct BundleSync {
+    stage: Staging,
+    bundle: PathBuf,
+}
+
+/// Phase 1 (with the vault): a private staging folder inside the vault folder.
+pub fn bundle_plan(vault: &Vault, bundle_path: &Path) -> Result<(BundleSync, SyncPlan)> {
     vault.key()?;
     let stage = Staging::new(&vault.root)?;
     let remote = stage.0.join("remote");
     mkdir_private(&remote)?;
-    if bundle_path.exists() {
-        unpack(&read_capped(bundle_path, MAX_BUNDLE_BYTES)?, &remote)?;
+    let mut plan = plan_sync(vault, &remote, false)?;
+    plan.place = format!("bundle:{}", bundle_path.to_string_lossy());
+    Ok((
+        BundleSync {
+            stage,
+            bundle: bundle_path.to_path_buf(),
+        },
+        plan,
+    ))
+}
+
+impl BundleSync {
+    /// Phase 2 (without the vault): unpack the bundle and authenticate its objects.
+    pub fn scan(&self, plan: SyncPlan) -> Result<RemoteScan> {
+        if self.bundle.exists() {
+            unpack(
+                &read_capped(&self.bundle, MAX_BUNDLE_BYTES)?,
+                &self.stage.0.join("remote"),
+            )?;
+        }
+        scan_remote(plan)
     }
-    let rep = sync_dir(vault, &remote, false)?;
-    write_atomic(bundle_path, &pack(&remote)?)?;
-    Ok(rep)
+
+    /// Phase 4 (without the vault), after `apply_sync`: write the merged bundle.
+    pub fn finish(self) -> Result<()> {
+        write_atomic(&self.bundle, &pack(&self.stage.0.join("remote"))?)
+    }
 }

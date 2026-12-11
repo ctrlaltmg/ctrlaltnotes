@@ -10,6 +10,7 @@ app/gen/schemas/
 *.p8
 *.mobileprovision
 __pycache__/
+node_modules/
 *.pyc
 .venv/
 # test vaults and exports must never be committed
@@ -21,3 +22,7 @@ __pycache__/
 !crates/core/tests/fixtures/vaults/*/vault/vault.json
 !crates/core/tests/fixtures/vaults/*/vault/state.can
 crates/core/tests/fixtures/vaults/fixturegen/Cargo.lock
+
+# phone projects made by scripts/mobile-project.sh (not kept: the script is the recipe)
+app/gen/android/
+app/gen/apple/

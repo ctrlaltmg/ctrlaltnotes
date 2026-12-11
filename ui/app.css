@@ -231,3 +231,40 @@ body.resizing{cursor:col-resize;user-select:none}
 .gedge{stroke:var(--line);stroke-width:1.2;pointer-events:none}.graph text{pointer-events:none}.gnode{cursor:pointer}.gnode circle{fill:var(--acc);opacity:.85}.gnode:hover circle,.gnode:focus circle{opacity:1;stroke:var(--fg);stroke-width:1.5}
 .gnode.cur circle{fill:#d08c4f}.gnode:focus{outline:none}
 .dhead .chk{display:flex;gap:6px;align-items:center;font-size:.8rem;color:var(--mute);margin-left:auto;margin-right:10px}
+
+/* ---------- phones and other touch screens ---------- */
+.newbtn,.scrim{display:none}
+/* keep clear of the notch, the rounded corners and the home bar (all 0 on a computer) */
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+.toasts{bottom:calc(16px + env(safe-area-inset-bottom))}
+@media (max-width:720px){
+  aside{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);width:min(320px,85vw);right:auto}
+  .shell.nav .scrim{display:block;position:fixed;inset:0;z-index:4;background:#0006}
+  .doc{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  .sfoot{display:flex;gap:8px;justify-content:space-between}.sfoot .newbtn{display:inline-block}.sfoot .sfoot-sp{display:none}
+  /* the formatting buttons stay on one line that scrolls sideways instead of taking four */
+  .tbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .tbar::-webkit-scrollbar{display:none}.tbar button,.tbar .sep{flex:none}
+  #status{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.top button{flex:none}
+  /* below 16px iOS zooms the whole page into a field when it gets focus */
+  input,textarea,select,.ed,.lock input{font-size:16px}
+  .dlg{top:12%;max-width:calc(100vw - 16px)}.dlg-in{width:min(260px,calc(100vw - 48px))}
+}
+@media (pointer:coarse){
+  /* fingers need bigger targets than a mouse, and there is no hover to reveal buttons */
+  .top button,.sfoot button,.navs button,.tbar button{min-height:40px;min-width:40px}
+  .row{min-height:40px}.row .m{opacity:.7}
+  .menu button{min-height:44px}
+  .row,aside,.tbar,.top{-webkit-touch-callout:none}
+}
+
+/* Phones: the app went to the background; nothing of the vault is visible in the app switcher. */
+html.covered body > * { visibility: hidden; }
+html.covered body { background: var(--bg); }
+
+/* Foldables with the fold across the middle (Galaxy Fold half open in book posture, dual-screen
+   phones): the sidebar fills the left screen and the note the right one, nothing under the fold. */
+@media (horizontal-viewport-segments: 2) {
+  .shell{grid-template-columns:env(viewport-segment-width 0 0) 1fr;column-gap:calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0))}
+  .resizer,#side-toggle{display:none}
+}

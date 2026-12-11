@@ -93,7 +93,9 @@ fn header_tampering_is_detected() {
         ("\"t\":2", "\"t\":3"),
         ("\"m\":19456", "\"m\":19457"),
         ("\"header_rev\":1", "\"header_rev\":2"),
-        ("\"version\":1", "\"version\":2"),
+        ("\"version\":2", "\"version\":1"),
+        ("\"key_epoch\":0", "\"key_epoch\":1"),
+        ("\"prev_keys\":\"\"", "\"prev_keys\":\"AAAA\""),
     ] {
         assert!(good.contains(from), "{from}");
         std::fs::write(p.join("vault.json"), good.replacen(from, to, 1)).unwrap();
@@ -211,15 +213,22 @@ fn hostile_random_files_never_panic() {
     let p = d.path().join("v");
     let (mut v, _) = new_vault(&p);
     let mut rng = Rng(0x0123_4567_89ab_cdef);
+    let mut parts = 0;
     for i in 0..200 {
         let len = rng.below(300);
         let mut b: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
         if i % 2 == 0 && b.len() > 4 {
             b[..4].copy_from_slice(MAGIC);
         }
+        // a file whose header says "attachment part" is only listed at unlock, never
+        // decrypted then: it is checked when an attachment that names it is opened
+        if b.len() > 4 && &b[..4] == MAGIC && b[4] == b'C' {
+            parts += 1;
+        }
         std::fs::write(p.join("objects").join(format!("{:032x}.can", i)), &b).unwrap();
     }
-    assert_eq!(v.reload().unwrap().len(), 200);
+    assert_eq!(v.reload().unwrap().len(), 200 - parts);
+    assert!(v.list_tree().unwrap().notes.is_empty());
 }
 
 #[test]

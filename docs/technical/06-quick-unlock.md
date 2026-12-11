@@ -28,7 +28,7 @@ The wrap's AAD binds `vault_id`, `cred_id`, `salt`, `rp_id` and `label`. Metadat
 
 | Host | Status |
 |---|---|
-| Web version in Chrome / Edge / Safari at `http://localhost:PORT` | Works; tested with Chromium's virtual authenticator |
+| Test host in Chromium (tests only) | Works; tested with Chromium's virtual authenticator |
 | Windows app (WebView2) | Expected to work; not run |
 | macOS app (WKWebView) | May be blocked: WebAuthn in apps needs signing and entitlements |
 
