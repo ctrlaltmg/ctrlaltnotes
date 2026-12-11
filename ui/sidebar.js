@@ -35,6 +35,9 @@ export function applySide() {
 }
 export function toggleSide() { S.sideOpen = !S.sideOpen; applySide(); saveSide(); }
 window.addEventListener('resize', applySide);
+/* Unfolding a foldable (or widening a window) past the phone layout: the drawer and its scrim
+   are phone-only, so close them rather than leave a dimmed screen behind. */
+window.matchMedia('(max-width: 720px)').addEventListener('change', (e) => { if (!e.matches && S.nav) setNav(false); });
 export function startResize(e) {
   e.preventDefault(); const x0 = e.clientX, w0 = S.sideW; const bar = e.currentTarget; bar.setPointerCapture?.(e.pointerId);
   document.body.classList.add('resizing');

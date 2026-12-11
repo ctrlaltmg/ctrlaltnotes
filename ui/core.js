@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: state, DOM helpers, messages, theme and the command call every module uses. */
-/* Shared by the web version and the native apps. No HTML-string injection anywhere:
+/* Shared by the desktop and phone apps (and the test host). No HTML-string injection anywhere:
  * every node is built with createElement / textContent. */
 import { tr } from './i18n.js';
 
@@ -9,7 +9,7 @@ export const api = window.CAN.call;
 export const $app = document.getElementById('app');
 export const MIN_PW = 15;
 export const S = { tree: null, sel: null, note: null, open: new Set(), preview: false, q: '', nav: false,
-            sync: null, syncLabel: '', canPick: false, idle: 300, quick: false, theme: 'dark', vaultCustom: false, vaultLabel: '',
+            sync: null, syncLabel: '', canPick: false, mobile: false, idle: 300, quick: false, theme: 'dark', vaultCustom: false, vaultLabel: '',
             set: { auto_sync: true, sync_interval: 60, live_preview: true, toolbar: true, daily_note: true, start_note: 'blank', auto_lock: 300 },
             timer: null, dirty: false, view: '', syncing: false, syncTimer: null, lastEdit: 0,
             side: 'tree', tag: '', blobs: new Map() };

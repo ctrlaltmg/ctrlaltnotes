@@ -82,6 +82,9 @@ export function openSettings() {
     const iv = h('select', { 'aria-label': tr('Sync interval') }, ...[[15, tr('15 seconds')], [30, tr('30 seconds')], [60, tr('1 minute')], [300, tr('5 minutes')], [900, tr('15 minutes')]].map(([v, l]) => { const o = h('option', { value: String(v) }, l); if (v === S.set.sync_interval) o.selected = true; return o; }));
     iv.addEventListener('change', async () => { try { await A('set_settings', { sync_interval: parseInt(iv.value, 10) }); S.set.sync_interval = parseInt(iv.value, 10); startAutoSync(); } catch (e) { toast(e.message); } });
     body.append(h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Sync interval'))), iv));
+    if (S.mobile) {
+      body.append(h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Sync location')), h('small', {}, tr('Not available on phones yet: phones cannot share a folder with your cloud app. Notes stay on this phone, encrypted.')))));
+    }
     if (S.canPick) {
       body.append(h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Sync location')), h('small', {}, S.sync ? (S.sync === 'folder' ? tr('Folder: {place}', { place: S.syncLabel }) : tr('File: {place}', { place: S.syncLabel })) : tr('Not set'))),
         h('span', { class: 'btnrow' }, h('button', { onclick: () => chooseSync('folder').then(render) }, tr('Folder…')), h('button', { onclick: () => chooseSync('bundle').then(render) }, tr('File…')),

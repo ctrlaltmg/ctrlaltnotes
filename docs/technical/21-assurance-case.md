@@ -20,7 +20,7 @@ and a note cannot be changed or replaced without the change being detected.
 
 The adversaries and what each can and cannot do are listed in the
 [security model](13-security-model.md#adversaries): the cloud provider or anyone with the synced
-folder, a thief of the vault folder, other local users and processes (web version), and malicious
+folder, a thief of the vault folder, other local users and processes (test host, during tests), and malicious
 note or import content. Malware on the unlocked computer is out of scope, and so is anyone who
 knows the password.
 
@@ -33,8 +33,8 @@ knows the password.
 2. **UI ↔ host**: the UI is treated as an untrusted input producer. It never receives or sends a
    file path; every command argument is validated by the service. See
    [Architecture](01-overview.md#layers-and-trust-boundaries).
-3. **Web version ↔ other local processes**: loopback only, a 256-bit random token, Host and Origin
-   checks, size and time limits. See [Web host](07-web-host.md).
+3. **Test host ↔ other local processes** (tests only, never released): loopback only, a 256-bit random token, Host and Origin
+   checks, size and time limits. See [Test host](07-test-host.md).
 4. **Imported files and note content**: untrusted. Parsed with bounded, fuzzed parsers; rendered
    with DOM calls only, never HTML strings; no script, no remote content. See
    [Note features](20-note-features.md#import).
@@ -67,7 +67,7 @@ knows the password.
 | Path traversal (CWE-22) | The UI never supplies paths; import paths are labels only; `..` rejected | import tests, fuzzing |
 | Resource exhaustion (CWE-400) | Size, depth and count limits on every parser, zip bomb detection | fuzz targets, `tests/import_formats.py` |
 | Brute force (CWE-307) | Argon2id plus an unlock back-off, separate back-off for note passwords | `crates/service/tests/service.rs` |
-| CSRF / DNS rebinding on the web version | Bearer token, Host and Origin checks, loopback only | `crates/server/tests/http.rs` |
+| CSRF / DNS rebinding on the test host | Bearer token, Host and Origin checks, loopback only | `crates/test-host/tests/http.rs` |
 | Secrets in the repository (CWE-798) | gitleaks in the gate, a hook and CI | CI `secrets` job |
 | Vulnerable dependencies (CWE-1395) | cargo audit, cargo deny, OSV-Scanner, Dependabot as required checks | [`SECURITY.md`](https://github.com/ctrlaltmg/ctrlaltnotes/blob/main/SECURITY.md#dependency-and-code-scanning-policy) |
 

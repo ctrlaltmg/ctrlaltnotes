@@ -115,7 +115,7 @@ export function showUnlock(note) {
 /* ---------- main ---------- */
 export async function refreshStatus() {
   const st = await api('status');
-  S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.idle = st.idle_lock || 300; S.quick = !!st.quick;
+  S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.mobile = !!st.mobile; S.idle = st.idle_lock || 300; S.quick = !!st.quick;
   S.vaultCustom = !!st.vault_custom; S.vaultLabel = st.vault_label || '';
   if (st.theme) applyTheme(st.theme);
   if (st.language && st.language !== languagePref()) setLanguage(st.language);

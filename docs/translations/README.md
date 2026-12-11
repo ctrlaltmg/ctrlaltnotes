@@ -34,4 +34,4 @@ them by name), and text the editor inserts into notes (table and chart examples)
    lines and a comment, like the others) and fill in the values.
 2. Import it in `ui/i18n.js` (`TABLES`, and `LANGUAGES` with its name in that language).
 3. Add the code to `LANGUAGES` in `crates/service/src/lib.rs` and the file to `STATIC_FILES` in
-   `crates/server/src/lib.rs` (a test fails if a file in `ui/lang/` is not served).
+   `crates/test-host/src/lib.rs` (a test fails if a file in `ui/lang/` is not served).
