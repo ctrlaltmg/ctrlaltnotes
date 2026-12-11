@@ -30,6 +30,11 @@ updates:
     directory: /tests
     schedule:
       interval: weekly
+    ignore:
+      # pyee is Playwright's own dependency and moves when Playwright needs it; pyee 14+ also needs
+      # Python 3.12, newer than the CI runners' Python 3.10
+      - dependency-name: pyee
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /tools/ui-check
     schedule:
