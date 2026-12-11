@@ -1,0 +1,19 @@
+{
+  "//": "Type-checks the interface (ui/*.js, plain JavaScript) without building anything: npm ci && npm run check",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "strict": false,
+    "noImplicitAny": false,
+    "noUnusedLocals": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": ["globals.d.ts", "../../ui/*.js"]
+}

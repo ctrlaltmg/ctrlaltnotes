@@ -710,7 +710,7 @@ pub(crate) fn parse_with_keys(
     for (i, k) in keys.iter().enumerate() {
         if let Ok((typ, oid, val)) = crypto::open_sealed(&k[..], data) {
             // anti file-swap / rename: the id inside the AEAD-protected header must match
-            if typ == TYPE_STATE || stem != oid {
+            if typ == TYPE_STATE || typ == crypto::TYPE_BASE || stem != oid {
                 return Err(corrupt());
             }
             return Ok((Obj::from_value(&val, typ, &oid)?, i > 0));
@@ -763,6 +763,9 @@ pub(crate) struct SyncState {
     /// Attachment parts replaced by new ones (after a key change): removed from the sync
     /// folder at the next sync.
     pub retired_chunks: Vec<String>,
+    /// When this device last finished a sync with each place (folder path or `bundle:` path),
+    /// in ms. Tells a device that was away longer than deletion records are kept.
+    pub last_sync: BTreeMap<String, i64>,
 }
 
 impl SyncState {
@@ -797,6 +800,12 @@ impl SyncState {
             "retired_chunks".to_string(),
             Value::Array(self.retired_chunks.iter().map(|x| vs(x)).collect()),
         );
+        let ls: Map<String, Value> = self
+            .last_sync
+            .iter()
+            .map(|(k, t)| (k.clone(), vi(*t)))
+            .collect();
+        m.insert("last_sync".to_string(), Value::Object(ls));
         Value::Object(m)
     }
 
@@ -861,6 +870,13 @@ impl SyncState {
                 .filter_map(|x| x.as_str().filter(|x| is_hex32(x)).map(String::from))
                 .take(100_000)
                 .collect();
+        }
+        if let Some(l) = m.get("last_sync").and_then(|l| l.as_object()) {
+            for (k, t) in l.iter().take(64) {
+                if let Some(t) = t.as_i64() {
+                    st.last_sync.insert(k.chars().take(4096).collect(), t);
+                }
+            }
         }
         st
     }
@@ -944,6 +960,8 @@ pub struct Vault {
     pub(crate) old_keys: Vec<Zeroizing<[u8; 32]>>,
     /// Objects found under an earlier key at the last reload (written again by `reseal_old`).
     old_key_ids: Vec<String>,
+    /// tests only: added to the clock sync uses for keeping deletion records (ms)
+    pub(crate) sync_skew: i64,
 }
 
 impl Vault {
@@ -964,6 +982,7 @@ impl Vault {
             chunk_ids: HashSet::new(),
             old_keys: Vec::new(),
             old_key_ids: Vec::new(),
+            sync_skew: 0,
         };
         v.old_keys = header_prev_keys(&v.header, &v.key()?[..])?;
         v.load_state()?;
@@ -1213,6 +1232,9 @@ impl Vault {
         )?;
         write_atomic(&self.root.join("vault.json"), &header_bytes(&new))?;
         crate::quick::remove(&self.root)?;
+        // merge bases were sealed under the old key: drop them (the next sync writes new ones;
+        // until then a two-sided edit keeps a conflict copy, as without a base)
+        let _ = fs::remove_dir_all(self.root.join("bases"));
         self.header = new;
         self.mk = Some(mk);
         self.old_keys = prev;
@@ -1320,6 +1342,77 @@ impl Vault {
             self.save_state()?; // seal it under the current key
         }
         Ok(())
+    }
+
+    // ------------------------------------------------------------ merge bases (device-local)
+    // The text of each note as it was when this device last synced it, so that two edits of
+    // the same note can be merged line by line (`merge::merge3`). Sealed like every object
+    // (type B, bound to the note id), kept in `bases/`, never synced. `state.bases` holds its
+    // fingerprint: a base file that does not match it (stale, swapped, restored) is not used.
+
+    fn base_path(&self, id: &str) -> Option<PathBuf> {
+        crypto::is_hex32(id).then(|| self.root.join("bases").join(format!("{id}.can")))
+    }
+
+    /// Keep `o`'s text as the merge base of note `o.id` (best effort: a merge without a base
+    /// falls back to a conflict copy).
+    pub(crate) fn save_base(&self, o: &Obj) {
+        let (Some(p), Ok(key)) = (self.base_path(&o.id), self.key()) else {
+            return;
+        };
+        let v = serde_json::json!({
+            "title": o.title.clone().unwrap_or_default(),
+            "body": o.body.clone().unwrap_or_default(),
+        });
+        if let Ok(sealed) = crypto::seal(&key[..], crypto::TYPE_BASE, &o.id, &v) {
+            if let Some(dir) = p.parent() {
+                let _ = mkdir_private(dir);
+            }
+            let _ = write_atomic(&p, &sealed);
+        }
+    }
+
+    pub(crate) fn has_base(&self, id: &str) -> bool {
+        self.base_path(id).is_some_and(|p| p.exists())
+    }
+
+    /// (title, body) of the merge base of note `id`, if it opens and belongs to that note.
+    pub(crate) fn load_base(&self, id: &str) -> Option<(String, String)> {
+        let data = read_capped(&self.base_path(id)?, crypto::MAX_FILE_BYTES).ok()?;
+        for k in self.all_keys().ok()? {
+            if let Ok((typ, oid, v)) = crypto::open_sealed(&k[..], &data) {
+                if typ != crypto::TYPE_BASE || oid != id {
+                    return None;
+                }
+                let s = |f: &str| v.get(f).and_then(|x| x.as_str()).map(str::to_string);
+                return Some((s("title")?, s("body")?));
+            }
+        }
+        None
+    }
+
+    pub(crate) fn remove_base(&self, id: &str) {
+        if let Some(p) = self.base_path(id) {
+            let _ = fs::remove_file(p);
+        }
+    }
+
+    /// Drop a deletion record entirely (here; sync removes the folder's copy): its file, and
+    /// everything the device remembered about it.
+    pub(crate) fn forget_tombstone(&mut self, id: &str) {
+        if !self.objs.get(id).is_some_and(|o| o.deleted) || !crypto::is_hex32(id) {
+            return;
+        }
+        let _ = fs::remove_file(self.objects_dir().join(format!("{id}.can")));
+        self.objs.remove(id);
+        self.forget_synced(id);
+    }
+
+    pub(crate) fn forget_synced(&mut self, id: &str) {
+        self.state.synced.remove(id);
+        self.state.bases.remove(id);
+        self.state.seen.remove(id);
+        self.remove_base(id);
     }
 
     pub(crate) fn save_state(&self) -> Result<()> {
@@ -1487,6 +1580,13 @@ impl Vault {
     /// `put` for sync code (conflict copies).
     pub(crate) fn put_synced(&mut self, o: Obj) -> Result<Obj> {
         self.put(o)
+    }
+
+    /// Tests: make sync behave as if `ms` had passed (deletion records age, this device looks
+    /// away from its sync places). Affects nothing else.
+    #[doc(hidden)]
+    pub fn pretend_time_passed_for_sync(&mut self, ms: i64) {
+        self.sync_skew = ms;
     }
 
     /// Make the next sync read every file in the sync folder again (tests; normally daily).
@@ -1839,7 +1939,7 @@ impl Vault {
     }
 
     /// The same selection as `export_selected`, but as in-memory entries (`name/` = folder)
-    /// for the web version's download. Names are sanitised and unique exactly like on disk.
+    /// for a browser-style download. Names are sanitised and unique exactly like on disk.
     pub fn export_entries(
         &self,
         selected: Option<&HashSet<String>>,

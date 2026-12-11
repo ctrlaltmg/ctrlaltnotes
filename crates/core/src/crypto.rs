@@ -36,6 +36,8 @@ pub const TYPE_REV: u8 = b'R';
 pub const TYPE_FILE: u8 = b'A';
 /// One part of an attachment's bytes (format v2): raw bytes, not JSON. Immutable once written.
 pub const TYPE_CHUNK: u8 = b'C';
+/// Device-local: the text of a note as last synced, for three-way merges (`bases/`, never synced).
+pub const TYPE_BASE: u8 = b'B';
 /// Attachment bytes are split into parts of at most this size.
 pub const CHUNK_BYTES: usize = 1024 * 1024;
 
@@ -304,6 +306,7 @@ fn valid_type(t: u8) -> bool {
         || t == TYPE_REV
         || t == TYPE_FILE
         || t == TYPE_CHUNK
+        || t == TYPE_BASE
 }
 
 /// The object type of a sealed file, from its unencrypted header (not yet authenticated).
