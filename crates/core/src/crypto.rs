@@ -182,6 +182,17 @@ pub fn hkdf(ikm: &[u8], salt: &[u8], info: &[u8]) -> Zeroizing<[u8; 32]> {
     out
 }
 
+/// HKDF-SHA256 with no salt, for input that is already a uniformly random key (the master
+/// key): RFC 5869 section 3.1 says a salt adds nothing then. "No salt" is defined as HashLen zero
+/// bytes, which gives the same output as the empty salt used before.
+pub fn hkdf_unsalted(ikm: &[u8], info: &[u8]) -> Zeroizing<[u8; 32]> {
+    let hk = Hkdf::<Sha256>::new(None, ikm);
+    let mut out = Zeroizing::new([0u8; 32]);
+    hk.expand(info, &mut out[..])
+        .expect("32 bytes is a valid HKDF-SHA256 output length");
+    out
+}
+
 // ---------- AEAD ----------
 fn aead_encrypt(key: &[u8], nonce: &[u8; 12], msg: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     let cipher = ChaCha20Poly1305::new_from_slice(key)
@@ -229,7 +240,7 @@ pub fn unwrap_key(kek: &[u8], blob: &[u8], aad: &[u8]) -> Result<Zeroizing<[u8; 
 pub const MAX_PREV_KEYS: usize = 8;
 
 fn prev_keys_key(mk: &[u8]) -> Zeroizing<[u8; 32]> {
-    hkdf(mk, b"", b"ctrlaltnotes/v2/prev-keys")
+    hkdf_unsalted(mk, b"ctrlaltnotes/v2/prev-keys")
 }
 
 /// The earlier master keys, encrypted under the current one, so a device that has the

@@ -147,7 +147,7 @@ fn a_base_that_does_not_match_the_sealed_state_is_not_used() {
 #[test]
 fn locked_notes_are_never_merged_and_keep_no_base() {
     let (d, mut a, mut b, cloud, id) = two();
-    a.lock_note(&id, "note password for this test").unwrap();
+    a.lock_note(&id, &fresh_password()).unwrap();
     sync_folder(&mut a, &cloud).unwrap();
     sync_folder(&mut b, &cloud).unwrap();
     for dev in ["a", "b"] {
