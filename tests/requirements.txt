@@ -1,7 +1,15 @@
 # Browser test tooling for CI (Linux x86_64, Python 3.10). Exact versions, pinned by hash:
 #   pip install --require-hashes --no-deps -r tests/requirements.txt
-playwright==1.60.0 \
-    --hash=sha256:1c2bfae7884fb3fb05b853290eab8f343d524e5016f2f1def702acbbdf14c93e
+playwright==1.65.3 \
+    --hash=sha256:2456d6192714c6ac74157beb1db37e37d760b7da087ccdd9cdd265fda3000542 \
+    --hash=sha256:3d74faa13cd55a6021c79ec9c2c8e9dbc42d0189d0da33934b62ecee4c5b9ca1 \
+    --hash=sha256:679ef01e2b5af0d46338945614abb1d9243bba6c89a541ea1683140f25582cb4 \
+    --hash=sha256:ab3661382c10e654ac9fb5623958d8d349d1971e078ee9ac58fe78f19395413f \
+    --hash=sha256:ca342de62a57ebb7576bbe0d26474ffcd6b28473d7a33b90f38f1ae331852c59 \
+    --hash=sha256:ca8d8dd27d678b2beea9bde3dc3819f7e461848ea197eb5578c006bc9d2f91a8 \
+    --hash=sha256:e1615b0858acfc20ca2b81bfdb74a0792a5e614889f296300d222446a55a77bf \
+    --hash=sha256:eace3b4f17ff65d44c2460b1abdbc01e8722b0680527ef6c0055ef2175b8947e \
+    --hash=sha256:fbe0fd38372d3ca749f5d0b9fabfc4d7219312e22221d2f3c89bd0ba4ad144bf
 greenlet==3.2.5 \
     --hash=sha256:cc1d01bdd67db3e5711e6246e451d7a0f75fae7bbf40adde129296a7f9aa7cc9 \
     --hash=sha256:bd593db7ee1fa8a513a48a404f8cc4126998a48025e3f5cbbc68d51be0a6bf66
