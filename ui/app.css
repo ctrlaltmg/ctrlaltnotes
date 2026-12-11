@@ -257,3 +257,14 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area
   .menu button{min-height:44px}
   .row,aside,.tbar,.top{-webkit-touch-callout:none}
 }
+
+/* Phones: the app went to the background; nothing of the vault is visible in the app switcher. */
+html.covered body > * { visibility: hidden; }
+html.covered body { background: var(--bg); }
+
+/* Foldables with the fold across the middle (Galaxy Fold half open in book posture, dual-screen
+   phones): the sidebar fills the left screen and the note the right one, nothing under the fold. */
+@media (horizontal-viewport-segments: 2) {
+  .shell{grid-template-columns:env(viewport-segment-width 0 0) 1fr;column-gap:calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0))}
+  .resizer,#side-toggle{display:none}
+}

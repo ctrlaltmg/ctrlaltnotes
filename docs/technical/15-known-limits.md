@@ -22,7 +22,7 @@ order: 15
 * A sync in its read phase holds a copy of the master key (wiped when the phase ends), so locking the vault during a slow sync removes the key from the vault at once but this copy only when the read finishes; nothing is merged after the lock.
 * **Update every device** before replacing the master key or creating a new vault with 0.1.0-alpha.4: older app versions cannot read a version 2 header or format v2 attachments (they stop syncing with an error instead of damaging anything).
 * Attachment parts are authenticated when used, not at unlock or in the daily full sync check: a damaged part in the sync folder is found when the attachment is opened, exported or copied.
-* Attachments are still limited to 4 MiB: the format allows 64 MiB, but the interface and the web host send an attachment in one request.
+* Attachments are still limited to 4 MiB: the format allows 64 MiB, but the interface sends an attachment in one request.
 * Until every device has unlocked once after a key replacement, files a not-yet-switched device writes are under the earlier key; they are written again under the new key when a switched device unlocks.
 * **Plaintext may remain in process memory** after lock (no `mlock`, ordinary Rust strings). Saved versions and attachments are not kept in memory after unlock: they are decrypted from disk each time one is opened, and dropped afterwards. Core dumps are turned off on macOS and Linux; on Windows a crash report can still include memory.
 * A corrupt or hostile file in the sync folder is **reported and skipped**; sync repairs the header only when the garbage is newer and implausible.
@@ -47,5 +47,10 @@ order: 15
 
 ## Platform notes
 
-* **Security-key unlock in the Mac app window** may be refused by Apple's WebKit for unsigned apps; the password and recovery key always work, and the web version supports security keys.
+* **Security-key unlock in the Mac app window** may be refused by Apple's WebKit for unsigned apps; the password and recovery key always work. Signing the Mac app (see [Building](11-building.md#signed-releases-no-security-warning-on-install)) is expected to fix this.
 * **Windows and Linux** desktop builds are produced by CI but have had less day-to-day use than the macOS app.
+* **Phones (iOS and Android)** are debug builds from CI, not yet signed or in a store. On phones:
+  * **no sync yet** (a phone app cannot share a folder with a cloud app; it needs a WebDAV/S3 backend or the iCloud and Android document APIs);
+  * **no export, attachment saving or opening another vault folder** (these need file pickers that give paths);
+  * **the app-switcher cover on iOS** is drawn by the page and may not be in place before iOS takes its snapshot; Android blocks the snapshot itself (`FLAG_SECURE`);
+  * **no face or fingerprint unlock** yet (planned: a quick-unlock slot kept in the Secure Enclave / Android Keystore).

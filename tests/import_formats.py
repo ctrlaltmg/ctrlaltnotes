@@ -3,7 +3,7 @@
 """Import from other notes apps, end to end: realistic sample exports of each app go through the
 real UI and the real server; the result is checked inside the vault. Also hostile archives.
 
-Run:  cargo build -p ctrlaltnotes-server && python3 tests/import_formats.py target/debug/ctrlaltnotes-web
+Run:  cargo build -p ctrlaltnotes-test-host && python3 tests/import_formats.py target/debug/ctrlaltnotes-test-host
 """
 import base64, binascii, hashlib, io, json, os, re, struct, subprocess, sys, tempfile, zipfile, zlib
 from playwright.sync_api import sync_playwright, expect
@@ -11,7 +11,8 @@ from playwright.sync_api import sync_playwright, expect
 BIN = sys.argv[1]
 PW = "Tangerine Lantern Walrus Quartz 92"
 tmp = tempfile.mkdtemp()
-proc = subprocess.Popen([BIN, "--vault", tmp + "/vault", "--no-open"], stdout=subprocess.PIPE, text=True)
+proc = subprocess.Popen([BIN, "--vault", tmp + "/vault"], stdout=subprocess.PIPE, text=True,
+                        env={**os.environ, "CTRLALTNOTES_TEST_HOST": "1"})
 url = None
 for line in proc.stdout:
     m = re.search(r"(http://localhost:\d+/#[0-9a-f]{64})", line)

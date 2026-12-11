@@ -33,7 +33,7 @@ HTTP status codes: 200, 400 (bad request), 401 (token), 403 (host/origin), 404, 
 
 | Command | Arguments | Result |
 |---|---|---|
-| `status` | none | `{exists, unlocked, sync, sync_label, can_pick, theme, vault_custom, vault_label, idle_lock, quick, settings}` |
+| `status` | none | `{exists, unlocked, sync, sync_label, can_pick, mobile, theme, language, vault_custom, vault_label, idle_lock, quick, settings}` (`mobile` = running on a phone) |
 | `touch` | none | `{ok}`; resets the idle timer |
 | `create_vault` | `password` | `{recovery_key}`; applies the [password policy](05-password-policy.md) |
 | `unlock` | `password` **or** `recovery` | `{ok}` |
@@ -97,7 +97,7 @@ See [Note features](20-note-features.md). Every `id` / `note` argument must be a
 
 | Command | Arguments | Result |
 |---|---|---|
-| `sync_now` | `auto?` (bool) | report `{pushed,pulled,conflicts,errors,rolled_back,unchanged}` (counts; `rolled_back` = older copies found and repaired, the app warns; `unchanged` = files not read again because nothing changed); `auto:true` does not reset the idle timer |
+| `sync_now` | `auto?` (bool) | report `{pushed,pulled,conflicts,errors,rolled_back,unchanged,merged,purged,trashed_missing}` (counts; `rolled_back` = older copies found and repaired, the app warns; `unchanged` = files not read again because nothing changed; `merged` = notes edited on both sides and combined; `purged` = deletion records older than 180 days removed; `trashed_missing` = unchanged items missing after this device was away over 180 days, moved to the trash, the app warns); `auto:true` does not reset the idle timer |
 | `set_sync` | `kind`; path from native dialog | `{ok}` (desktop) |
 | `clear_sync` | none | `{ok}` |
 

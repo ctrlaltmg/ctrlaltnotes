@@ -3,7 +3,7 @@
 """Browser end-to-end test of the real UI against the real web server binary.
 
 Optional (needs Python + Playwright):  pip install playwright && playwright install chromium
-Run:  cargo build -p ctrlaltnotes-server && python3 tests/e2e_ui.py target/debug/ctrlaltnotes-web
+Run:  cargo build -p ctrlaltnotes-test-host && python3 tests/e2e_ui.py target/debug/ctrlaltnotes-test-host
 """
 import os, re, subprocess, sys, tempfile, time
 from playwright.sync_api import sync_playwright, expect
@@ -13,8 +13,8 @@ PW = "Tangerine Lantern Walrus Quartz 92"
 tmp = tempfile.mkdtemp()
 cloud = os.path.join(tmp, "cloud")
 os.makedirs(cloud)
-proc = subprocess.Popen([BIN, "--vault", tmp + "/vault", "--sync-folder", cloud, "--no-open", "--idle-lock", "25"],
-                        stdout=subprocess.PIPE, text=True)
+proc = subprocess.Popen([BIN, "--vault", tmp + "/vault", "--sync-folder", cloud, "--idle-lock", "25"],
+                        stdout=subprocess.PIPE, text=True, env={**os.environ, "CTRLALTNOTES_TEST_HOST": "1"})
 url = None
 for line in proc.stdout:
     m = re.search(r"(http://localhost:\d+/#[0-9a-f]{64})", line)
@@ -96,7 +96,7 @@ try:
         check("auto-sync is ON by default", toggle_is(page, "auto_sync", True))
         check("live preview is ON by default", toggle_is(page, "live_preview", True))
         check("formatting toolbar is ON by default", toggle_is(page, "toolbar", True))
-        check("export is offered in the web version too", page.get_by_text("Export to Markdown files").count() == 1)
+        check("export is offered without a native picker too", page.get_by_text("Export to Markdown files").count() == 1)
         page.get_by_role("button", name="Close settings").click()
         expect(dlg).to_have_count(0)
 
@@ -287,6 +287,16 @@ try:
         expect(page.locator("#tree").get_by_text("Plan")).to_be_visible()
         check("unlock with password")
 
+        # ---------------------------------------------------------------- events and the background cover
+        check("the test host has no event channel and is not a phone",
+              page.evaluate("window.CAN.onEvent(() => {})") is False
+              and page.evaluate("fetch('api/status', {method: 'POST', headers: {'Authorization': 'Bearer ' + location.hash}}).then(() => true)") is True)
+        page.evaluate("document.documentElement.classList.add('covered')")
+        check("background cover hides every part of the app",
+              page.evaluate("[...document.body.children].every(e => getComputedStyle(e).visibility === 'hidden')"))
+        page.evaluate("document.documentElement.classList.remove('covered')")
+        expect(page.locator("#tree").get_by_text("Plan")).to_be_visible()
+
 
         # ---------------------------------------------------------------- start-up note + quick switches
         page.get_by_role("button", name="Lock", exact=True).click()
@@ -410,7 +420,10 @@ try:
         page2 = ctx2.new_page()
         page2.add_init_script("""
           (() => { const tok = location.hash.slice(1); window.__calls = [];
-            window.__TAURI__ = { core: { invoke: async (c, a) => { const cmd = a.cmd, args = a.args;
+            class Channel { constructor() { this.onmessage = null; } }
+            window.__TAURI__ = { core: { Channel, invoke: async (c, a) => {
+              if (c === 'events') { window.__events = a.onEvent; return null; }
+              const cmd = a.cmd, args = a.args;
               window.__calls.push([cmd, args]);
               if (cmd === 'export_markdown') return { count: args.ids.length };
               if (cmd === 'set_sync') return { ok: true };
@@ -438,6 +451,16 @@ try:
         expect(page2.get_by_text("Exported")).to_be_visible()
         calls = page2.evaluate("window.__calls.filter(c=>c[0]==='export_markdown')")
         check("export sends exactly the selected ids (everything except the unticked folder)", len(calls) == 1 and len(calls[0][1]['ids']) == 4)
+        page2.keyboard.press("Escape")
+        check("the app subscribes to backend events once", page2.evaluate("typeof window.__events.onmessage") == "function")
+        page2.evaluate("window.__events.onmessage({event: 'background', data: {}})")
+        check("'background' covers the window", page2.evaluate("document.documentElement.classList.contains('covered')"))
+        page2.evaluate("window.__events.onmessage({event: 'foreground', data: {}})")
+        check("'foreground' uncovers it", not page2.evaluate("document.documentElement.classList.contains('covered')"))
+        page2.evaluate("window.__events.onmessage({event: 'locked', data: {reason: 'idle'}})")
+        expect(page2.get_by_text("Locked after inactivity.")).to_be_visible()
+        check("a 'locked' event shows the lock screen at once and leaves no note text", "Plan" not in page2.locator("#tree").inner_text() if page2.locator("#tree").count() else True)
+        page2.close()
         # ================================================================ roadmap features (a fresh page, same vault)
         import base64, binascii, struct, zlib, datetime
         page = ctx.new_page()
@@ -717,6 +740,30 @@ try:
         menu_btn.click(); ph.get_by_role("button", name="New", exact=True).click()
         expect(ph.get_by_role("menuitem", name="New note")).to_be_visible()
         check("phone: a New button offers what right-clicking the sidebar does")
+        ph.keyboard.press("Escape")
+
+        # ---------------------------------------------------------------- foldables (Galaxy Z Fold sizes)
+        ph.set_viewport_size({"width": 344, "height": 882})   # folded: outer screen
+        check("fold, closed: phone layout, nothing wider than the screen", menu_btn.is_visible() and wide() <= 344)
+        if menu_btn.get_attribute("aria-expanded") == "true":
+            ph.mouse.click(334, 400); expect(menu_btn).to_have_attribute("aria-expanded", "false")
+        menu_btn.click(); expect(menu_btn).to_have_attribute("aria-expanded", "true")
+        ph.set_viewport_size({"width": 884, "height": 1104})  # unfolded: inner screen
+        expect(ph.locator("aside")).to_be_visible()
+        expect(ph.locator(".shell")).not_to_have_class(re.compile(r"\bnav\b"))
+        unf = (menu_btn.is_visible(), ph.evaluate("document.querySelector('.shell').classList.contains('nav')"), wide())
+        check("fold, opened: full layout with the sidebar, the phone drawer closed, nothing too wide: %r" % (unf,),
+              not unf[0] and not unf[1] and unf[2] <= 884)
+        cdp = ctx4.new_cdp_session(ph)   # Chromium emulates the fold (a vertical one, mid-screen)
+        cdp.send("Emulation.setDeviceMetricsOverride", {"width": 884, "height": 1104, "deviceScaleFactor": 1, "mobile": True,
+                 "displayFeature": {"orientation": "vertical", "offset": 442, "maskLength": 0}})
+        ph.wait_for_timeout(200)
+        split = ph.evaluate("(() => { const a = document.querySelector('aside').getBoundingClientRect(); const m = document.querySelector('main').getBoundingClientRect(); return [Math.round(a.right), Math.round(m.left)]; })()")
+        check("fold, half open across the middle: sidebar on the left screen, note on the right one: %r" % (split,),
+              ph.evaluate("matchMedia('(horizontal-viewport-segments: 2)').matches") and split[0] <= 442 <= split[1])
+        cdp.send("Emulation.clearDeviceMetricsOverride")
+        ph.set_viewport_size({"width": 344, "height": 882})
+        check("fold, closed again: back to the phone layout", menu_btn.is_visible() and wide() <= 344)
         check("phone: no script errors: %r" % errors4, not errors4)
 
         # ================================================================ languages

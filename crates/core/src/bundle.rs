@@ -169,7 +169,8 @@ pub fn bundle_plan(vault: &Vault, bundle_path: &Path) -> Result<(BundleSync, Syn
     let stage = Staging::new(&vault.root)?;
     let remote = stage.0.join("remote");
     mkdir_private(&remote)?;
-    let plan = plan_sync(vault, &remote, false)?;
+    let mut plan = plan_sync(vault, &remote, false)?;
+    plan.place = format!("bundle:{}", bundle_path.to_string_lossy());
     Ok((
         BundleSync {
             stage,

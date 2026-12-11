@@ -8,7 +8,9 @@
 //!   * only one side changed since last sync -> higher clock wins, copied to the other side
 //!   * both changed, same content            -> higher clock wins
 //!   * live vs tombstone                     -> live wins (an edit never silently loses to a delete)
-//!   * both edited a note, different content -> higher clock wins, loser kept as a "conflict copy"
+//!   * both edited a note's text           -> three-way merge against the text both last synced
+//!     (`bases/`); if the edits overlap: higher clock wins, loser kept as a "conflict copy"
+//!   * tombstones older than 180 days       -> removed on both sides (see TOMBSTONE_KEEP_MS)
 //!   * both changed a folder                 -> higher clock wins
 //!
 //! Unreadable / tampered / foreign remote files are reported and skipped: never trusted and
@@ -42,6 +44,13 @@ pub struct SyncReport {
     pub rolled_back: Vec<String>,
     /// Files not read again: neither they nor the local copy changed since the last sync.
     pub unchanged: usize,
+    /// notes edited on both sides whose edits were combined (no conflict copy needed)
+    pub merged: Vec<String>,
+    /// deletion records older than `TOMBSTONE_KEEP_MS`, removed here and from the folder
+    pub purged: usize,
+    /// unchanged notes or folders missing from the folder after this device was away longer
+    /// than `TOMBSTONE_KEEP_MS`: moved to the trash here rather than brought back
+    pub trashed_missing: Vec<String>,
 }
 
 fn same_content(a: &Obj, b: &Obj) -> bool {
@@ -77,7 +86,42 @@ fn base_of(o: &Obj) -> String {
 
 pub(crate) fn record_synced(vault: &mut Vault, o: &Obj) {
     vault.state.synced.insert(o.id.clone(), o.hlc.clone());
-    vault.state.bases.insert(o.id.clone(), base_of(o));
+    let b = base_of(o);
+    let changed = vault.state.bases.get(&o.id) != Some(&b);
+    vault.state.bases.insert(o.id.clone(), b);
+    if o.kind == "note" {
+        if o.deleted || o.locked.is_some() || o.body.is_none() {
+            vault.remove_base(&o.id); // nothing to merge: deleted, or text only the note password opens
+        } else if changed || !vault.has_base(&o.id) {
+            vault.save_base(o);
+        }
+    }
+}
+
+/// Both devices edited the text of a note since they last agreed on it: merge the two edits
+/// against that shared text, line by line. `None` = no usable base, a locked note, or edits
+/// that overlap; the caller then keeps both versions (conflict copy).
+fn merge_text(vault: &Vault, oid: &str, base_fp: &str, l: &Obj, r: &Obj, win: &Obj) -> Option<Obj> {
+    if l.locked.is_some() || r.locked.is_some() || l.kind != "note" {
+        return None;
+    }
+    let (bt, bb) = vault.load_base(oid)?;
+    let mut check = l.clone();
+    check.title = Some(bt.clone());
+    check.body = Some(bb.clone());
+    check.locked = None;
+    check.stub = None;
+    if text_fp(&check) != base_fp {
+        return None; // not the text both sides last agreed on
+    }
+    let s = |x: &Option<String>| x.clone().unwrap_or_default();
+    let (lt, rt, lb, rb) = (s(&l.title), s(&r.title), s(&l.body), s(&r.body));
+    let title = crate::merge::merge_value(&bt, &lt, &rt)?.to_string();
+    let body = crate::merge::merge3(&bb, &lb, &rb)?;
+    let mut m = win.clone();
+    m.title = Some(title);
+    m.body = Some(body);
+    Some(m)
 }
 
 /// Text from one side, place and flags from (possibly) the other.
@@ -96,6 +140,10 @@ fn merge_obj(text: &Obj, meta: &Obj) -> Obj {
 fn text_differs(a: &Obj, b: &Obj) -> bool {
     a.title != b.title || !body_eq(a, b) || a.locked != b.locked
 }
+
+/// How long a deletion record is kept (180 days). Every device that syncs within that time sees
+/// the deletion; after it the record is removed here and from the sync folder.
+pub const TOMBSTONE_KEEP_MS: i64 = 180 * 24 * 60 * 60 * 1000;
 
 pub fn sync_folder(vault: &mut Vault, remote_dir: &Path) -> Result<SyncReport> {
     sync_dir(vault, remote_dir, true)
@@ -117,6 +165,8 @@ pub struct SyncPlan {
     keys: Vec<Zeroizing<[u8; 32]>>,
     vault_id: String,
     remote_dir: PathBuf,
+    /// what `state.last_sync` calls this place: the folder, or the bundle file
+    pub(crate) place: String,
     cache: bool,
     full: bool,
     seen: BTreeMap<String, (i64, i64, i64, i64)>,
@@ -153,6 +203,7 @@ pub fn plan_sync(vault: &Vault, remote_dir: &Path, cache: bool) -> Result<SyncPl
         keys,
         vault_id: vault.header.vault_id.clone(),
         remote_dir: remote_dir.to_path_buf(),
+        place: dir_key.to_string(),
         cache,
         full,
         seen: if full {
@@ -358,6 +409,22 @@ pub fn apply_sync(vault: &mut Vault, scan: RemoteScan) -> Result<SyncReport> {
         .chain(remote_objs.keys().cloned())
         .collect();
 
+    // ---- deletion records: kept TOMBSTONE_KEEP_MS, then removed on both sides, but only when
+    // every file in the folder could be read (so no unread copy is left behind)
+    let can_purge = rep.errors.is_empty();
+    let clock = now + vault.sync_skew;
+    let expired = |o: &Obj| o.deleted && clock - o.hlc.0 > TOMBSTONE_KEEP_MS;
+    // This device has not synced with this place for longer than records are kept: a file it
+    // still has, did not change, and no longer finds there may have been deleted and purged
+    // in the meantime. It goes to the trash here (recoverable for 30 days) instead of coming
+    // back to life everywhere. Within the window a missing file is restored as before (the
+    // cloud lost it), and a place never synced before (no record) changes nothing.
+    let away = vault
+        .state
+        .last_sync
+        .get(&plan.place)
+        .is_some_and(|&t| clock - t > TOMBSTONE_KEEP_MS);
+
     for oid in all_ids {
         if blocked.contains(&oid) || skip.contains(&oid) {
             continue;
@@ -365,11 +432,48 @@ pub fn apply_sync(vault: &mut Vault, scan: RemoteScan) -> Result<SyncReport> {
         let l = local_objs.get(&oid);
         let r = remote_objs.get(&oid).map(|(o, _)| o);
         let winner_is_local = match (l, r) {
+            (Some(l), None) if expired(l) => {
+                if can_purge {
+                    vault.forget_tombstone(&oid); // already purged in the folder
+                    rep.purged += 1;
+                }
+                continue;
+            }
+            (Some(l), None)
+                if away
+                    && !l.deleted
+                    && l.trashed == 0
+                    && (l.kind == "note" || l.kind == "folder")
+                    && vault.state.synced.get(&oid) == Some(&l.hlc) =>
+            {
+                let mut t = l.clone();
+                t.trashed = now;
+                let t = vault.put_synced(t)?;
+                write_atomic(&robj.join(format!("{oid}.can")), &vault.object_bytes(&oid)?)?;
+                record_synced(vault, &t);
+                rep.trashed_missing.push(oid.clone());
+                rep.pushed.push(oid);
+                continue;
+            }
             (Some(_), None) => true,
+            (None, Some(r)) if expired(r) => {
+                if can_purge {
+                    let _ = fs::remove_file(robj.join(format!("{oid}.can")));
+                    vault.forget_synced(&oid);
+                    rep.purged += 1;
+                }
+                continue;
+            }
             (None, Some(_)) => false,
             (None, None) => continue,
             (Some(l), Some(r)) => {
                 if l.hlc == r.hlc {
+                    if expired(l) && can_purge {
+                        let _ = fs::remove_file(robj.join(format!("{oid}.can")));
+                        vault.forget_tombstone(&oid);
+                        rep.purged += 1;
+                        continue;
+                    }
                     record_synced(vault, l);
                     continue;
                 }
@@ -404,10 +508,17 @@ pub fn apply_sync(vault: &mut Vault, scan: RemoteScan) -> Result<SyncReport> {
                                     (false, true) => r,
                                     _ => win,
                                 };
+                                let mut text_merged = None;
                                 if lt && rt && l.kind == "note" && text_differs(l, r) {
-                                    conflict_copy(vault, loser, &robj, &mut rep)?;
+                                    text_merged = merge_text(vault, &oid, bt, l, r, win);
+                                    if text_merged.is_some() {
+                                        rep.merged.push(oid.clone());
+                                    } else {
+                                        conflict_copy(vault, loser, &robj, &mut rep)?;
+                                    }
                                 }
-                                let merged = merge_obj(pick(lt, rt), pick(lm, rm));
+                                let text_src = text_merged.as_ref().unwrap_or(pick(lt, rt));
+                                let merged = merge_obj(text_src, pick(lm, rm));
                                 if !same_content(&merged, win) {
                                     vault.observe_hlc(&r.hlc);
                                     let m = vault.put_synced(merged)?;
@@ -526,6 +637,7 @@ pub fn apply_sync(vault: &mut Vault, scan: RemoteScan) -> Result<SyncReport> {
             vault.state.full_check = now;
         }
     }
+    vault.state.last_sync.insert(plan.place.clone(), now);
     vault.save_state()?;
     Ok(rep)
 }

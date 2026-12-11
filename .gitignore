@@ -22,3 +22,7 @@ node_modules/
 !crates/core/tests/fixtures/vaults/*/vault/vault.json
 !crates/core/tests/fixtures/vaults/*/vault/state.can
 crates/core/tests/fixtures/vaults/fixturegen/Cargo.lock
+
+# phone projects made by scripts/mobile-project.sh (not kept: the script is the recipe)
+app/gen/android/
+app/gen/apple/

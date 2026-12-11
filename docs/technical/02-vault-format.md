@@ -71,7 +71,8 @@ Limits: body ≤ 4 MiB; attachment ≤ 4 MiB (the format allows 64 MiB); names a
 | File | Content | Synced? |
 |---|---|---|
 | (in memory) | At unlock every object is authenticated, but only notes and folders are kept whole. Of a saved version or attachment the app keeps its place, clock, size and a fingerprint of its content; the content is read and authenticated again from disk when it is opened, and refused unless it is still the same object (id, clock and fingerprint), so a file swapped on disk after unlock is not shown | — |
-| `state.can` | Which clock value of every object was last in sync, and a fingerprint of its text and of its place/flags at that moment (used to detect and merge concurrent edits). Written at the first unlock; because it is sealed under the master key and never synced, it also proves which key is the vault's own (see [Sync](04-sync.md)) | **Never** |
+| `state.can` | Which clock value of every object was last in sync, and a fingerprint of its text and of its place/flags at that moment (used to detect and merge concurrent edits), and when this device last synced with each place (folder or bundle file). Written at the first unlock; because it is sealed under the master key and never synced, it also proves which key is the vault's own (see [Sync](04-sync.md)) | **Never** |
+| `bases/<id>.can` | The text (title and body) of each note as this device last synced it, for three-way merges. Sealed under the master key like an object (type `B`, bound to the note id) and only used when it matches the fingerprint in `state.can`. Not kept for locked notes. Removed when the master key is replaced (the next sync writes new ones) | **Never** |
 | `quick.json` | Security-key slot: wrapped master key + credential metadata | **Never** |
 | `vault.json.pending` | A newer header seen in the sync folder, adopted at the next unlock only if it authenticates | Written by sync |
 

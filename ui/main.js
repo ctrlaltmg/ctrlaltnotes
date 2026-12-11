@@ -43,15 +43,16 @@ export async function doSync(silent) {
   if (!silent) { await flush(); setStatus(tr('Syncing…')); }
   try {
     // `auto` calls do not count as user activity, so they never keep an idle vault unlocked
-    const r = await A('sync_now', silent ? { auto: true } : {}); const changed = r.pulled > 0 || r.conflicts > 0;
+    const r = await A('sync_now', silent ? { auto: true } : {}); const changed = r.pulled > 0 || r.conflicts > 0 || r.merged > 0 || r.trashed_missing > 0;
     if (changed || !silent) {
       await loadTree();
       if (S.sel && !S.dirty) { try { const n = await A('get_note', { id: S.sel }); if (!S.note || n.modified !== S.note.modified) { S.note = n; if (!silent) draw(); else { renderDoc(); } } } catch (_) { S.sel = null; S.note = null; } }
       if (silent) renderTree(); else draw();
     }
     setStatus(tr('Synced {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }), true);
-    if (!silent) toast([tr('Pushed {pushed}, pulled {pulled}', { pushed: r.pushed, pulled: r.pulled }), r.conflicts ? tr('{n} conflict copy', { n: r.conflicts }) : null, r.errors ? tr('{n} rejected file(s)', { n: r.errors }) : null].filter(Boolean).join(', '));
+    if (!silent) toast([tr('Pushed {pushed}, pulled {pulled}', { pushed: r.pushed, pulled: r.pulled }), r.merged ? tr('{n} edited on two devices, combined', { n: r.merged }) : null, r.conflicts ? tr('{n} conflict copy', { n: r.conflicts }) : null, r.errors ? tr('{n} rejected file(s)', { n: r.errors }) : null].filter(Boolean).join(', '));
     // shown even for automatic syncs: older copies should never appear on their own
+    if (r.trashed_missing) showToast(h('div', { class: 'toast', role: 'alert' }, tr('This device had not synced for more than 180 days. {n} item(s) deleted elsewhere in the meantime were moved to the trash here instead of coming back. Restore them from the trash if you still need them.', { n: r.trashed_missing })), 12000);
     if (r.rolled_back) showToast(h('div', { class: 'toast', role: 'alert' }, r.rolled_back === 1 ? tr('The sync folder had an older copy of 1 item than this device. The newer copy was kept. If you did not restore a backup, check who can change that folder.') : tr('The sync folder had older copies of {n} items than this device. The newer copies were kept. If you did not restore a backup, check who can change that folder.', { n: r.rolled_back })), 12000);
   } catch (e) { if (e.code !== 'locked') { setStatus(tr('Sync failed')); if (!silent) toast(e.message); } }
   finally { S.syncing = false; }
@@ -82,15 +83,39 @@ export function activity() {
 }
 ['keydown', 'pointerdown', 'input', 'wheel'].forEach((ev) => document.addEventListener(ev, activity, { passive: true }));
 
-/* Backend auto-lock (or lock elsewhere) -> clear the screen promptly. */
+/* Backend auto-lock (or lock elsewhere) -> clear the screen promptly. The app is told at once
+ * (event); the test host is asked every 3 s. The app still checks every 30 s, in case an event
+ * was missed. */
+function lockedElsewhere() { if (S.view === 'main') { wipe(); showUnlock(tr('Locked after inactivity.')); } }
+const pushed = window.CAN.onEvent((ev) => {
+  if (ev === 'locked') lockedElsewhere();
+  else if (ev === 'background') leaving();
+  else if (ev === 'foreground') back();
+});
 setInterval(async () => {
   if (S.view !== 'main') return;
-  try { const st = await api('status'); if (!st.unlocked) { wipe(); showUnlock(tr('Locked after inactivity.')); } }
+  try { const st = await api('status'); if (!st.unlocked) lockedElsewhere(); }
   catch (_) { /* transient */ }
-}, 3000);
+}, pushed ? 30000 : 3000);
+
+/* Phones: when another app comes to the front, save, sync and cover the note so the app
+ * switcher's snapshot shows no content; on return, uncover (the backend has already locked
+ * if the vault was idle too long) and sync. */
+function cover(on) { document.documentElement.classList.toggle('covered', on); }
+async function leaving() {
+  cover(true);
+  if (S.view !== 'main') return;
+  await flush();
+  if (S.sync && S.set.auto_sync) doSync(true);
+}
+function back() {
+  cover(false);
+  if (S.view === 'main' && S.sync && S.set.auto_sync) doSync(true);
+}
+document.addEventListener('visibilitychange', () => { if (S.mobile) { if (document.hidden) cover(true); else cover(false); } });
 
 (async () => {
   try {
     await route();
-  } catch (e) { clear($app); $app.append(h('div', { class: 'empty' }, window.CAN.native ? tr('Could not start.') : tr('Open the link printed by ctrlaltnotes-web (it contains a one-time access token).'))); }
+  } catch (e) { clear($app); $app.append(h('div', { class: 'empty' }, tr('Could not start.'))); }
 })();
