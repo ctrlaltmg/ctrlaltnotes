@@ -7,6 +7,7 @@ order: 18
 
 ## Unreleased
 
+* **Trash fix:** two items trashed within the same millisecond (a fast machine, a script) were treated as one action, so restoring one brought back the other. Each trash action now has its own time.
 * **The web version is gone.** CtrlAltNotes is now the desktop app (macOS, Windows, Linux) and the phone app (iOS, Android). Releases no longer contain `ctrlaltnotes-web`. The server stays in the repository as `ctrlaltnotes-test-host`, only for the browser test suites: it refuses to start outside a test and never opens a browser.
 * **Signed releases.** The release workflow signs and notarizes the Mac app (Developer ID) and signs the Windows app and installer (SignPath), so installing from the internet shows no warning, once the accounts are set up (see Building → Signed releases).
 * **Foldable phones.** The app follows a Fold being opened or closed without restarting (no lost text), closes the phone drawer when the screen grows, and with the fold across the middle puts the sidebar on one half and the note on the other.

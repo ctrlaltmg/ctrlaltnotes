@@ -148,7 +148,11 @@ impl Vault {
             Some(o) if o.visible() => {}
             _ => return Err(VaultError::other("not found")),
         }
-        let when = now_ms();
+        // Items trashed by one action share its time (restore brings them back together), so
+        // two actions must never share one: two trashes within the same millisecond would
+        // otherwise look like one, and restoring one item would bring back the other.
+        let latest = self.objs.values().map(|o| o.trashed).max().unwrap_or(0);
+        let when = now_ms().max(latest + 1);
         for i in self.subtree(oid) {
             if let Some(mut o) = self.objs.get(&i).cloned() {
                 if o.trashed == 0 {

@@ -733,3 +733,20 @@ fn imported_notes_get_their_images_as_attachments() {
     drop(v);
     assert!(!disk_contains(&d.path().join("v"), b"beach"));
 }
+
+#[test]
+fn two_trash_actions_in_the_same_millisecond_stay_apart() {
+    // a fast machine trashes many items within one millisecond; each action is its own entry,
+    // and restoring one never brings back another
+    let (_d, mut v) = vault();
+    let ids: Vec<String> = (0..20)
+        .map(|i| v.create_note(&format!("N{i}"), "", None).unwrap())
+        .collect();
+    for i in &ids {
+        v.trash(i).unwrap();
+    }
+    assert_eq!(v.list_trash().unwrap().len(), 20);
+    v.restore(&ids[0]).unwrap();
+    assert_eq!(v.list_trash().unwrap().len(), 19);
+    assert_eq!(v.list_tree().unwrap().notes.len(), 1);
+}
