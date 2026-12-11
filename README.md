@@ -22,12 +22,12 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 
 <p align="center"><img src="docs/media/live-preview.gif" alt="Writing a note with the side-by-side live preview" width="760"></p>
 
-> **Alpha (0.1.0-alpha.3).** Good for trying out, not yet for notes you cannot afford to lose; keep a copy of anything important. Not independently audited yet; see [Security](#security).
+> **Alpha (0.1.0-alpha.4).** Good for trying out, not yet for notes you cannot afford to lose; keep a copy of anything important. Not independently audited yet; see [Security](#security).
 
 ## Why CtrlAltNotes
 
 - **Your notes are encrypted before they leave the app.** Each note is its own encrypted file (ChaCha20-Poly1305, key from your password with Argon2id). Your cloud provider stores only ciphertext: no titles, no text, no folder names.
-- **Sync without an account.** Use any folder your cloud already syncs (Proton Drive, iCloud Drive, Dropbox, OneDrive, Syncthing) or a single file. There is no CtrlAltNotes server.
+- **Sync without an account.** Use any folder your cloud already syncs (Proton Drive, iCloud Drive, Dropbox, OneDrive, Google Drive) or a single file. There is no CtrlAltNotes server.
 - **Open source, AGPL-3.0.** Every line can be read and audited, and every release is built from this repository by GitHub with checksums and build provenance.
 
 ## Features
@@ -62,16 +62,17 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 
 ## Download and install
 
-Download from the [releases page](https://github.com/ctrlaltmg/ctrlaltnotes/releases):
+Download from the [website](https://ctrlaltnotes.com/#download), which links each file straight from the [latest release](https://github.com/ctrlaltmg/ctrlaltnotes/releases):
 
 | System | File |
 |---|---|
 | macOS 11+ (Apple silicon and Intel) | `CtrlAltNotes_…_universal.dmg` |
 | Windows 10 / 11 | `CtrlAltNotes_…_x64-setup.exe` |
 | Linux | `.deb` (Debian, Ubuntu), `.rpm` (Fedora), `.AppImage` (any distribution) |
-| iPhone, iPad, Android | coming (built by CI as previews; not in the stores yet) |
+| Android 9+ (phones, tablets, foldables) | `CtrlAltNotes_…_android.apk`, signed; the release notes give the certificate fingerprint |
+| iPhone, iPad | coming through TestFlight (Apple installs apps only from the App Store or TestFlight) |
 
-**Verify before installing.** The alpha is not code-signed yet, so macOS and Windows will warn. Check that your download is exactly what GitHub built from this source. Download `SHA256SUMS` from the same release, then:
+**Verify before installing.** The Mac and Windows apps of the alpha are not code-signed yet, so macOS and Windows will warn. Check that your download is exactly what GitHub built from this source. Download `SHA256SUMS` from the same release, then:
 
 ```bash
 shasum -a 256 -c SHA256SUMS --ignore-missing     # macOS / Linux: the file must report OK

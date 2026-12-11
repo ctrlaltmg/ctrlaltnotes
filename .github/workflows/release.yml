@@ -1,6 +1,9 @@
 # Release: runs when a version tag (v*) is pushed. Builds every platform on GitHub's runners (never
 # on a laptop), runs the tests first, then creates a DRAFT pre-release with:
 #   * the installers and packages for macOS, Windows and Linux,
+#   * the Android app (.apk), signed with the project's own key, when the repository variable
+#     ANDROID_KEY_ALIAS is set (the key is created once on a trusted machine, see
+#     docs/technical/11-building.md; it never changes, or phones would refuse updates),
 #   * SHA256SUMS,
 #   * a CycloneDX SBOM of the Rust dependencies,
 #   * SLSA build-provenance attestations for every file (verify with `gh attestation verify`).
@@ -11,6 +14,8 @@
 #   * Windows: the app and then its installer are signed by SignPath (free for open source),
 #     when the repository variable SIGNPATH_ORGANIZATION_ID is set;
 #   * Linux packages need no signature to install; the checksums and attestations cover them.
+# iPhone and iPad: Apple only installs apps from the App Store or TestFlight, so the iOS build is
+# uploaded to TestFlight (when the repository variable IOS_TESTFLIGHT is "true"), not attached.
 # The keys are secrets of the protected `release` environment (approve each release there); no
 # key is ever on a laptop. Without the variables the builds are unsigned, as before.
 name: release
@@ -197,8 +202,117 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  android:
+    name: build (android)
+    if: vars.ANDROID_KEY_ALIAS != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: read
+    env:
+      TAURI_CLI: 2.12.4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain and Android targets
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - name: Tests (release mode) before building anything
+        run: cargo test --workspace --exclude ctrlaltnotes-desktop --release --locked
+      - name: Tauri CLI
+        run: cargo install tauri-cli --version "$TAURI_CLI" --locked
+      - name: Create the Android project (with the security settings)
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          scripts/mobile-project.sh android
+      - name: Build and sign (phones and Chromebooks)
+        working-directory: app
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          CAN_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CAN_ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          export CAN_ANDROID_KEYSTORE="$RUNNER_TEMP/release.p12"
+          ( umask 077; printf '%s' "$KEYSTORE_B64" | base64 -d > "$CAN_ANDROID_KEYSTORE" )
+          unset KEYSTORE_B64
+          cargo tauri android build --apk --target aarch64 --target armv7 --target x86_64
+          rm -f "$CAN_ANDROID_KEYSTORE"
+      - name: Check the signature and collect the file
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver="${GITHUB_REF_NAME#v}"
+          apk=app/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          "$signer" verify --verbose "$apk" | grep -q '^Verifies'
+          mkdir -p dist
+          cp "$apk" "dist/CtrlAltNotes_${ver}_android.apk"
+          # the certificate fingerprint goes in the release notes, so people (and apps like
+          # Obtainium) can check that every update comes from the same key
+          "$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 > dist/android-signing-certificate-sha256.txt
+          test -s dist/android-signing-certificate-sha256.txt
+          ls -la dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-android
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  ios:
+    name: TestFlight (ios)
+    if: vars.IOS_TESTFLIGHT == 'true'
+    runs-on: macos-15
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: read
+    env:
+      TAURI_CLI: 2.12.4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain and iPhone target
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios
+      - name: Tauri CLI and xcodegen
+        run: |
+          cargo install tauri-cli --version "$TAURI_CLI" --locked
+          brew install xcodegen
+      - name: Create the iOS project (with the security settings)
+        run: scripts/mobile-project.sh ios
+      - name: Build for the App Store and upload to TestFlight
+        working-directory: app
+        env:
+          APPLE_DEVELOPMENT_TEAM: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          CAN_APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          # Xcode signs automatically with the App Store Connect API key (no certificate kept anywhere)
+          mkdir -p "$RUNNER_TEMP/private_keys"
+          export APPLE_API_KEY_PATH="$RUNNER_TEMP/private_keys/AuthKey_${APPLE_API_KEY}.p8"
+          ( umask 077; printf '%s' "$CAN_APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH" )
+          unset CAN_APPLE_API_KEY_P8
+          cargo tauri ios build --export-method app-store-connect --target aarch64
+          ipa=$(find gen/apple/build -name '*.ipa' | head -1)
+          test -n "$ipa"
+          API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/private_keys" xcrun altool --upload-app --type ios --file "$ipa" \
+            --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
+          rm -rf "$RUNNER_TEMP/private_keys"
+
   publish:
-    needs: build
+    needs: [build, android]
+    # the Android build is optional (no key yet = no APK); the desktop builds are not
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -239,6 +353,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SIGNED_MAC: ${{ vars.APPLE_TEAM_ID != '' }}
           SIGNED_WIN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+          IOS_TESTFLIGHT: ${{ vars.IOS_TESTFLIGHT == 'true' }}
         run: |
           set -euo pipefail
           mac="the macOS app is **not signed yet**, so macOS will warn"
@@ -246,6 +361,14 @@ jobs:
           if [ "$SIGNED_MAC" = true ]; then mac="the macOS app is signed and notarized by Apple"; fi
           if [ "$SIGNED_WIN" = true ]; then win="the Windows installer and app are signed (SignPath Foundation)"; fi
           SIGNING_NOTE="Signing: ${mac}; ${win}."
+          android_row=""; android_note=""
+          if [ -f dist/android-signing-certificate-sha256.txt ]; then
+            cert=$(cat dist/android-signing-certificate-sha256.txt)
+            android_row="| Android 9+ (phones, tablets, foldables) | \`_android.apk\` |"
+            android_note="Android: the app is signed with the project's key; its certificate SHA-256 is \`${cert}\`. Every update must show the same value."
+          fi
+          ios_note="iPhone and iPad: not in this release yet (Apple only installs apps through the App Store or TestFlight)."
+          if [ "$IOS_TESTFLIGHT" = true ]; then ios_note="iPhone and iPad: this version is on TestFlight; see https://ctrlaltnotes.com/download for the invitation link."; fi
           cat > notes.md <<NOTES
           **Alpha release: for testing, not for important notes yet.** Keep a copy of anything you write.
           See the [changelog](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/technical/18-changelog.md) and the [known limits](https://ctrlaltnotes.com/docs/technical/known-limits).
@@ -256,9 +379,12 @@ jobs:
           | macOS 11+ (Apple silicon and Intel) | \`.dmg\` |
           | Windows 10/11 | \`-setup.exe\` |
           | Linux | \`.deb\` (Debian/Ubuntu), \`.rpm\` (Fedora), \`.AppImage\` (any) |
+          ${android_row}
+
+          ${ios_note}
 
           ### Verify before you install
-          ${SIGNING_NOTE} Either way, you can check that a file is exactly what this repository built:
+          ${SIGNING_NOTE} ${android_note} Either way, you can check that a file is exactly what this repository built:
 
           \`\`\`bash
           gh attestation verify <downloaded-file> --repo ${GITHUB_REPOSITORY}

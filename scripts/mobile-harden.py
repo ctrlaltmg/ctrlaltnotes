@@ -10,6 +10,9 @@ Android:
   * allowBackup="false": the vault is not copied to the Google cloud backup (it stays possible
     to move it to a new phone with a cable or the phone-to-phone transfer, still encrypted).
   * no plain-HTTP traffic in release builds (the template allows it only for debug builds).
+  * release signing from the environment only (CAN_ANDROID_KEYSTORE, its password and the key
+    alias, set by the release workflow from secrets); no key or password in the project, and a
+    build without them stays unsigned.
   * foldables and split screen: the window handles size changes itself (configChanges includes
     smallestScreenSize, density and uiMode, which folding or unfolding a Fold changes) instead
     of being restarted, which would reload the page and drop text not yet saved; the window
@@ -71,7 +74,31 @@ def android(gen):
         man.write_text(xml)
     if 'android:resizeableActivity="false"' in xml or "android:screenOrientation=" in xml:
         fail("the window may not be resized or turned (foldables, split screen)")
-    print("android: FLAG_SECURE, no cloud backup, no plain HTTP in release builds, resizable")
+    gradle = gen / "android" / "app" / "build.gradle.kts"
+    g = gradle.read_text()
+    if "CAN_ANDROID_KEYSTORE" not in g:
+        signing = '''    // release signing: only from the release workflow's environment (scripts/mobile-harden.py)
+    signingConfigs {
+        create("release") {
+            System.getenv("CAN_ANDROID_KEYSTORE")?.let { ks ->
+                storeFile = file(ks)
+                storePassword = System.getenv("CAN_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CAN_ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("CAN_ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {'''
+        g, n = re.subn(r"^    buildTypes \{", signing, g, count=1, flags=re.M)
+        if n != 1:
+            fail("build.gradle.kts has no buildTypes block")
+        g, n = re.subn(r'(getByName\("release"\) \{\n)', r'\1            if (System.getenv("CAN_ANDROID_KEYSTORE") != null) signingConfig = signingConfigs.getByName("release")\n', g, count=1)
+        if n != 1:
+            fail("build.gradle.kts has no release build type")
+        gradle.write_text(g)
+    if 'signingConfig = signingConfigs.getByName("release")' not in g:
+        fail("release signing was not applied")
+    print("android: FLAG_SECURE, no cloud backup, no plain HTTP in release builds, resizable, release signing from the environment")
 
 
 def ios(gen):

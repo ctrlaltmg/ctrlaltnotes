@@ -5,8 +5,10 @@ order: 18
 ---
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.4 (2026-12-11)
 
+* **Android app in the release.** A signed `.apk` for Android 9 and later (phones, tablets, foldables, Chromebooks), with the signing certificate's fingerprint in the release notes. iPhone and iPad builds go to **TestFlight** once the Apple account is set up (Apple installs apps only from the App Store or TestFlight).
+* When security-key unlock isn't available, Settings now says so and that the password and recovery key still work (it used to suggest a browser, which no longer applies).
 * **Trash fix:** two items trashed within the same millisecond (a fast machine, a script) were treated as one action, so restoring one brought back the other. Each trash action now has its own time.
 * **The web version is gone.** CtrlAltNotes is now the desktop app (macOS, Windows, Linux) and the phone app (iOS, Android). Releases no longer contain `ctrlaltnotes-web`. The server stays in the repository as `ctrlaltnotes-test-host`, only for the browser test suites: it refuses to start outside a test and never opens a browser.
 * **Signed releases.** The release workflow signs and notarizes the Mac app (Developer ID) and signs the Windows app and installer (SignPath), so installing from the internet shows no warning, once the accounts are set up (see Building → Signed releases).

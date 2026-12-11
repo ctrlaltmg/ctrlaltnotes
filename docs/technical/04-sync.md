@@ -5,7 +5,7 @@ order: 4
 ---
 # Sync engine
 
-The cloud holds ciphertext only. Any client that mirrors a folder works: Proton Drive, iCloud Drive, Dropbox, OneDrive, Syncthing.
+The cloud holds ciphertext only. Any client that mirrors a folder works: Proton Drive, iCloud Drive, Dropbox, OneDrive, Google Drive.
 
 ## Targets
 
