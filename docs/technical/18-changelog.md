@@ -5,6 +5,11 @@ order: 18
 ---
 # Changelog
 
+## Unreleased
+
+* CI: the Android builds retry when Maven Central rate-limits GitHub's runners (HTTP 429), which failed the first 0.1.0-alpha.4 Android build before it compiled anything. Dependabot no longer proposes pyee majors (Playwright's dependency; 14+ needs Python 3.12).
+* Release: the Android signature check uses the tested build-tools 36.0.0 with Java 21, not the newest on the runner image. It failed with no message when the image added 37.0.0. The check now shows apksigner's output and says what went wrong.
+
 ## 0.1.0-alpha.4 (2026-12-11)
 
 * **Android app in the release.** A signed `.apk` for Android 9 and later (phones, tablets, foldables, Chromebooks), with the signing certificate's fingerprint in the release notes. iPhone and iPad builds go to **TestFlight** once the Apple account is set up (Apple installs apps only from the App Store or TestFlight).

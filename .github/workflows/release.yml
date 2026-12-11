@@ -240,22 +240,40 @@ jobs:
           export CAN_ANDROID_KEYSTORE="$RUNNER_TEMP/release.p12"
           ( umask 077; printf '%s' "$KEYSTORE_B64" | base64 -d > "$CAN_ANDROID_KEYSTORE" )
           unset KEYSTORE_B64
-          cargo tauri android build --apk --target aarch64 --target armv7 --target x86_64
+          # Maven Central rate-limits GitHub's shared runners (HTTP 429), which fails Gradle before it
+          # builds anything: retry each download with a longer back-off, and the whole build twice more
+          export GRADLE_OPTS="-Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=2000"
+          ok=false
+          for attempt in 1 2 3; do
+            if cargo tauri android build --apk --target aarch64 --target armv7 --target x86_64; then ok=true; break; fi
+            [ "$attempt" = 3 ] || { echo "build attempt $attempt failed; retrying in $((attempt * 60)) s"; sleep $((attempt * 60)); }
+          done
           rm -f "$CAN_ANDROID_KEYSTORE"
+          [ "$ok" = true ]
       - name: Check the signature and collect the file
         shell: bash
         run: |
           set -euo pipefail
           ver="${GITHUB_REF_NAME#v}"
           apk=app/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
-          signer=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
-          "$signer" verify --verbose "$apk" | grep -q '^Verifies'
+          # A pinned, tested build-tools version, not the newest on the image: alpha.4 failed silently
+          # when the image added 37.0.0. Java 21 instead of the image's default 17.
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          [ -x "$signer" ] || { echo "::error::build-tools 36.0.0 is not on this runner image; pick another installed version"; ls "$ANDROID_HOME/build-tools"; exit 1; }
+          export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          # write to a file and show it, so a failure says why (a pipe into grep -q hid it)
+          out="$RUNNER_TEMP/apksigner.txt"
+          if ! "$signer" verify --verbose --print-certs "$apk" > "$out" 2>&1; then
+            cat "$out"; echo "::error::apksigner could not verify the APK"; exit 1
+          fi
+          cat "$out"
+          grep -qx 'Verifies' "$out" || { echo "::error::the APK signature does not verify"; exit 1; }
           mkdir -p dist
           cp "$apk" "dist/CtrlAltNotes_${ver}_android.apk"
           # the certificate fingerprint goes in the release notes, so people (and apps like
           # Obtainium) can check that every update comes from the same key
-          "$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 > dist/android-signing-certificate-sha256.txt
-          test -s dist/android-signing-certificate-sha256.txt
+          sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$out" | head -1 > dist/android-signing-certificate-sha256.txt
+          test -s dist/android-signing-certificate-sha256.txt || { echo "::error::no certificate fingerprint in the apksigner output"; exit 1; }
           ls -la dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

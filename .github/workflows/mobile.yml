@@ -46,8 +46,15 @@ jobs:
       - name: Build (debug, arm64 and x86_64 emulators)
         working-directory: app
         run: |
+          # Maven Central rate-limits GitHub's shared runners (HTTP 429), which fails Gradle before it
+          # builds anything: retry each download with a longer back-off, and the whole build twice more
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          cargo tauri android build --debug --apk --target aarch64 --target x86_64
+          export GRADLE_OPTS="-Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=2000"
+          for attempt in 1 2 3; do
+            cargo tauri android build --debug --apk --target aarch64 --target x86_64 && exit 0
+            [ "$attempt" = 3 ] || { echo "build attempt $attempt failed; retrying in $((attempt * 60)) s"; sleep $((attempt * 60)); }
+          done
+          exit 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ctrlaltnotes-android-debug
