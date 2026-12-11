@@ -291,13 +291,14 @@
   const b64url = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 
   async function run(files, call, opts) {
-    const notes = [], problems = [], note = (m) => { if (problems.length < 20) problems.push(m); };
+    const problems = [], note = (m) => { if (problems.length < 20) problems.push(m); };
     const status = opts.status || (() => {});
     status('Reading the files…');
     const entries = await expand(files, note), made = [];
     const stems = new Set(entries.filter((e) => /\.json$/i.test(e.path)).map((e) => dirOf(e.path) + stemOf(e.path)));
     const simplenoteZips = new Set();
     let skipped = 0;
+    /** @type {{ path: string, text: string, origin?: string, entry?: object }[]} */
     const texts = [];
     for (const e of entries) {
       const p = e.path, lower = p.toLowerCase();

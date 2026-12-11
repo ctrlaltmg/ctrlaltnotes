@@ -24,7 +24,7 @@ use hkdf::Hkdf;
 use serde_json::Value;
 use sha2::Sha256;
 use unicode_normalization::UnicodeNormalization;
-use zeroize::Zeroizing;
+pub use zeroize::Zeroizing;
 
 pub const MAGIC: &[u8; 4] = b"CAN1";
 pub const TYPE_NOTE: u8 = b'N';
@@ -34,6 +34,12 @@ pub const TYPE_STATE: u8 = b'S';
 pub const TYPE_REV: u8 = b'R';
 /// A file attached to a note (image or other file).
 pub const TYPE_FILE: u8 = b'A';
+/// One part of an attachment's bytes (format v2): raw bytes, not JSON. Immutable once written.
+pub const TYPE_CHUNK: u8 = b'C';
+/// Device-local: the text of a note as last synced, for three-way merges (`bases/`, never synced).
+pub const TYPE_BASE: u8 = b'B';
+/// Attachment bytes are split into parts of at most this size.
+pub const CHUNK_BYTES: usize = 1024 * 1024;
 
 /// Plaintext is padded to a multiple of this (length hiding).
 pub const PAD_BLOCK: usize = 1024;
@@ -176,6 +182,17 @@ pub fn hkdf(ikm: &[u8], salt: &[u8], info: &[u8]) -> Zeroizing<[u8; 32]> {
     out
 }
 
+/// HKDF-SHA256 with no salt, for input that is already a uniformly random key (the master
+/// key): RFC 5869 section 3.1 says a salt adds nothing then. "No salt" is defined as HashLen zero
+/// bytes, which gives the same output as the empty salt used before.
+pub fn hkdf_unsalted(ikm: &[u8], info: &[u8]) -> Zeroizing<[u8; 32]> {
+    let hk = Hkdf::<Sha256>::new(None, ikm);
+    let mut out = Zeroizing::new([0u8; 32]);
+    hk.expand(info, &mut out[..])
+        .expect("32 bytes is a valid HKDF-SHA256 output length");
+    out
+}
+
 // ---------- AEAD ----------
 fn aead_encrypt(key: &[u8], nonce: &[u8; 12], msg: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     let cipher = ChaCha20Poly1305::new_from_slice(key)
@@ -218,6 +235,52 @@ pub fn unwrap_key(kek: &[u8], blob: &[u8], aad: &[u8]) -> Result<Zeroizing<[u8; 
     Ok(k)
 }
 
+// ---------- earlier master keys (format v2: after a key change) ----------
+/// At most this many earlier master keys are kept, newest first.
+pub const MAX_PREV_KEYS: usize = 8;
+
+fn prev_keys_key(mk: &[u8]) -> Zeroizing<[u8; 32]> {
+    hkdf_unsalted(mk, b"ctrlaltnotes/v2/prev-keys")
+}
+
+/// The earlier master keys, encrypted under the current one, so a device that has the
+/// current key can still read objects written before the key was changed. Someone who only
+/// has an earlier key learns nothing from this (and cannot learn the current key).
+pub fn seal_prev_keys(mk: &[u8], keys: &[Zeroizing<[u8; 32]>], aad: &[u8]) -> Result<Vec<u8>> {
+    if keys.len() > MAX_PREV_KEYS {
+        return Err(VaultError::other("too many earlier keys"));
+    }
+    let plain = Zeroizing::new(
+        keys.iter()
+            .flat_map(|k| k.iter().copied())
+            .collect::<Vec<u8>>(),
+    );
+    let nonce = random_bytes::<12>();
+    let mut out = nonce.to_vec();
+    out.extend_from_slice(&aead_encrypt(&prev_keys_key(mk)[..], &nonce, &plain, aad)?);
+    Ok(out)
+}
+
+pub fn open_prev_keys(mk: &[u8], blob: &[u8], aad: &[u8]) -> Result<Vec<Zeroizing<[u8; 32]>>> {
+    if blob.len() < 12 + TAG_LEN {
+        return Err(corrupt());
+    }
+    let plain = Zeroizing::new(
+        aead_decrypt(&prev_keys_key(mk)[..], &blob[..12], &blob[12..], aad).ok_or_else(corrupt)?,
+    );
+    if plain.len() % 32 != 0 || plain.len() / 32 > MAX_PREV_KEYS {
+        return Err(corrupt());
+    }
+    Ok(plain
+        .chunks(32)
+        .map(|c| {
+            let mut k = Zeroizing::new([0u8; 32]);
+            k.copy_from_slice(c);
+            k
+        })
+        .collect())
+}
+
 // ---------- object sealing ----------
 fn pad(plain: &[u8]) -> Vec<u8> {
     let mut v = Vec::with_capacity(plain.len() + 4 + PAD_BLOCK);
@@ -248,10 +311,45 @@ fn subkey(mk: &[u8], salt: &[u8], typ: u8) -> Zeroizing<[u8; 32]> {
 }
 
 fn valid_type(t: u8) -> bool {
-    t == TYPE_NOTE || t == TYPE_FOLDER || t == TYPE_STATE || t == TYPE_REV || t == TYPE_FILE
+    t == TYPE_NOTE
+        || t == TYPE_FOLDER
+        || t == TYPE_STATE
+        || t == TYPE_REV
+        || t == TYPE_FILE
+        || t == TYPE_CHUNK
+        || t == TYPE_BASE
+}
+
+/// The object type of a sealed file, from its unencrypted header (not yet authenticated).
+pub fn sealed_type(data: &[u8]) -> Option<u8> {
+    (data.len() >= 5 && &data[..4] == MAGIC && valid_type(data[4])).then(|| data[4])
 }
 
 pub fn seal(mk: &[u8], typ: u8, id_hex: &str, obj: &Value) -> Result<Vec<u8>> {
+    if typ == TYPE_CHUNK {
+        return Err(VaultError::other("bad object"));
+    }
+    seal_bytes(mk, typ, id_hex, &canonical(obj))
+}
+
+/// Seal one part of an attachment (raw bytes, at most `CHUNK_BYTES`).
+pub fn seal_chunk(mk: &[u8], id_hex: &str, part: &[u8]) -> Result<Vec<u8>> {
+    if part.is_empty() || part.len() > CHUNK_BYTES {
+        return Err(VaultError::other("bad object"));
+    }
+    seal_bytes(mk, TYPE_CHUNK, id_hex, part)
+}
+
+/// Authenticate + decrypt one part of an attachment, which must have the id `id_hex`.
+pub fn open_chunk(mk: &[u8], id_hex: &str, data: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    let (typ, oid, body) = open_bytes(mk, data)?;
+    if typ != TYPE_CHUNK || oid != id_hex || body.is_empty() || body.len() > CHUNK_BYTES {
+        return Err(corrupt());
+    }
+    Ok(body)
+}
+
+fn seal_bytes(mk: &[u8], typ: u8, id_hex: &str, plain: &[u8]) -> Result<Vec<u8>> {
     if !valid_type(typ) || !is_hex32(id_hex) {
         return Err(VaultError::other("bad object"));
     }
@@ -263,7 +361,7 @@ pub fn seal(mk: &[u8], typ: u8, id_hex: &str, obj: &Value) -> Result<Vec<u8>> {
     aad.push(typ);
     aad.extend_from_slice(&oid);
     aad.extend_from_slice(&salt);
-    let plaintext = Zeroizing::new(pad(&canonical(obj)));
+    let plaintext = Zeroizing::new(pad(plain));
     let key = subkey(mk, &salt, typ);
     let ct = aead_encrypt(&key[..], &nonce, &plaintext, &aad)?;
     let mut out = aad;
@@ -277,6 +375,19 @@ pub fn seal(mk: &[u8], typ: u8, id_hex: &str, obj: &Value) -> Result<Vec<u8>> {
 
 /// Authenticate + decrypt. Returns (type, id_hex, object). Never panics on hostile input.
 pub fn open_sealed(mk: &[u8], data: &[u8]) -> Result<(u8, String, Value)> {
+    let (typ, oid, body) = open_bytes(mk, data)?;
+    if typ == TYPE_CHUNK {
+        return Err(corrupt());
+    }
+    let obj: Value = serde_json::from_slice(&body).map_err(|_| corrupt())?;
+    if !obj.is_object() {
+        return Err(corrupt());
+    }
+    Ok((typ, oid, obj))
+}
+
+/// Authenticate + decrypt + unpad: (type, id_hex, plaintext).
+fn open_bytes(mk: &[u8], data: &[u8]) -> Result<(u8, String, Zeroizing<Vec<u8>>)> {
     if data.len() < HEADER_LEN + TAG_LEN + 4 || data.len() > MAX_FILE_BYTES {
         return Err(corrupt());
     }
@@ -294,12 +405,8 @@ pub fn open_sealed(mk: &[u8], data: &[u8]) -> Result<(u8, String, Value)> {
     let key = subkey(mk, salt, typ);
     let padded =
         Zeroizing::new(aead_decrypt(&key[..], nonce, ct, &data[..AAD_LEN]).ok_or_else(corrupt)?);
-    let body = unpad(&padded)?;
-    let obj: Value = serde_json::from_slice(body).map_err(|_| corrupt())?;
-    if !obj.is_object() {
-        return Err(corrupt());
-    }
-    Ok((typ, hex::encode(oid), obj))
+    let body = Zeroizing::new(unpad(&padded)?.to_vec());
+    Ok((typ, hex::encode(oid), body))
 }
 
 // ---------- note lock (a second password on one note) ----------

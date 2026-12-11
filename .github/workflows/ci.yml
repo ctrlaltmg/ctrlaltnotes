@@ -124,11 +124,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: for f in ui/*.js; do node --check "$f"; done
+      - run: for f in ui/*.js ui/lang/*.js; do node --check "$f"; done
       - run: ./scripts/ui-safety.sh
+      # Type-check the UI (plain JavaScript with JSDoc): catches a name used but never imported,
+      # a misspelt property, a wrong argument type. Installs only the pinned TypeScript, no scripts.
+      - run: npm ci --prefix tools/ui-check --ignore-scripts --no-audit --no-fund
+      - run: tools/ui-check/node_modules/.bin/tsc -p tools/ui-check/tsconfig.json
+      - run: python3 scripts/ui-strings.py --check
 
   browser:
-    # The browser suites against the release build of the web host: the UI end to end, every
+    # The browser suites against the release build of the test host (never released): the UI end to end, every
     # import format, every Markdown/chart/flowchart/math feature, and the renderer under attack.
     name: browser suites
     runs-on: ubuntu-22.04
@@ -141,13 +146,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo build --release --locked -p ctrlaltnotes-server
+      - run: cargo build --release --locked -p ctrlaltnotes-test-host
       - name: Playwright and Chromium (exact versions, pinned by hash)
         run: |
           python3 -m venv .venv
           .venv/bin/pip install --require-hashes --no-deps -r tests/requirements.txt
           .venv/bin/python -m playwright install --with-deps chromium
-      - run: .venv/bin/python tests/e2e_ui.py target/release/ctrlaltnotes-web
-      - run: .venv/bin/python tests/import_formats.py target/release/ctrlaltnotes-web
+      - run: .venv/bin/python tests/e2e_ui.py target/release/ctrlaltnotes-test-host
+      - run: .venv/bin/python tests/import_formats.py target/release/ctrlaltnotes-test-host
       - run: .venv/bin/python tests/md_features.py
       - run: .venv/bin/python tests/md_robustness.py

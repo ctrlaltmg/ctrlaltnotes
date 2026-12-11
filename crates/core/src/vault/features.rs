@@ -9,7 +9,7 @@
 //! never read for them.
 
 use super::{clean_name, now_ms, NoteEntry, Obj, Vault, MAX_NAME_CHARS};
-use crate::crypto::{self, b64d_max, b64e, random_bytes, KDF_DEFAULT};
+use crate::crypto::{self, random_bytes, KDF_DEFAULT};
 use crate::error::{Result, VaultError};
 use crate::import::{self, ImportedNote};
 use crate::knowledge::{self, link_key};
@@ -148,7 +148,11 @@ impl Vault {
             Some(o) if o.visible() => {}
             _ => return Err(VaultError::other("not found")),
         }
-        let when = now_ms();
+        // Items trashed by one action share its time (restore brings them back together), so
+        // two actions must never share one: two trashes within the same millisecond would
+        // otherwise look like one, and restoring one item would bring back the other.
+        let latest = self.objs.values().map(|o| o.trashed).max().unwrap_or(0);
+        let when = now_ms().max(latest + 1);
         for i in self.subtree(oid) {
             if let Some(mut o) = self.objs.get(&i).cloned() {
                 if o.trashed == 0 {
@@ -276,11 +280,11 @@ impl Vault {
         {
             return Ok(());
         }
-        if revs
-            .first()
-            .is_some_and(|r| r.body.as_deref() == Some(body) && r.title == old.title)
-        {
-            return Ok(());
+        let newest = revs.first().map(|r| r.id.clone());
+        if let Some(r) = newest.map(|i| self.full(&i)).transpose()? {
+            if r.body.as_deref() == Some(body) && r.title == old.title {
+                return Ok(());
+            }
         }
         let mut r = Obj::blank(
             hex::encode(random_bytes::<16>()),
@@ -312,7 +316,10 @@ impl Vault {
                 id: o.id.clone(),
                 created: o.created,
                 title: o.title.clone().unwrap_or_default(),
-                chars: o.body.as_deref().map(|b| b.chars().count()).unwrap_or(0),
+                chars: match &o.stub {
+                    Some(s) => s.size,
+                    None => o.body.as_deref().map(|b| b.chars().count()).unwrap_or(0),
+                },
             })
             .collect())
     }
@@ -320,7 +327,7 @@ impl Vault {
     /// The text of one saved version: (title, body).
     pub fn get_revision(&self, rev: &str) -> Result<(String, String)> {
         self.key()?;
-        match self.objs.get(rev) {
+        match self.objs.get(rev).map(|_| self.full(rev)).transpose()? {
             Some(o) if o.kind == "rev" && !o.deleted => Ok((
                 o.title.clone().unwrap_or_default(),
                 o.body.clone().unwrap_or_default(),
@@ -383,7 +390,9 @@ impl Vault {
         )?;
         f.name = Some(name.clone());
         f.mime = Some(kind.mime().to_string());
-        f.body = Some(b64e(&clean));
+        f.size = clean.len() as i64;
+        // the parts first: a file object never points at parts that are not written yet
+        f.chunks = Some(self.write_chunks(&clean)?);
         self.put(f)?;
         Ok(AttachmentEntry {
             id,
@@ -398,10 +407,7 @@ impl Vault {
         self.key()?;
         match self.objs.get(id) {
             Some(o) if o.kind == "file" && !o.deleted => {
-                let data = b64d_max(o.body.as_deref().unwrap_or(""), 6 * 1024 * 1024)?;
-                if data.len() > MAX_ATTACHMENT_BYTES {
-                    return Err(VaultError::other("attachment too large"));
-                }
+                let data = self.attachment_bytes(o, MAX_ATTACHMENT_BYTES)?;
                 Ok((
                     o.name.clone().unwrap_or_default(),
                     o.mime.clone().unwrap_or_default(),
@@ -422,7 +428,11 @@ impl Vault {
                 id: o.id.clone(),
                 name: o.name.clone().unwrap_or_default(),
                 mime: o.mime.clone().unwrap_or_default(),
-                bytes: o.body.as_deref().map(|b| b.len() * 3 / 4).unwrap_or(0),
+                bytes: match (&o.stub, &o.chunks) {
+                    (_, Some(_)) => o.size as usize,
+                    (Some(s), None) => s.size,
+                    (None, None) => o.body.as_deref().map(|b| b.len() * 3 / 4).unwrap_or(0),
+                },
             })
             .collect();
         v.sort_by_cached_key(|a| a.name.to_lowercase());

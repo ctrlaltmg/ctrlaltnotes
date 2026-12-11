@@ -60,6 +60,17 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// The first `n` bytes of a plain file (fewer if it is shorter).
+pub fn read_head(path: &Path, n: usize) -> Result<Vec<u8>> {
+    let md = std::fs::symlink_metadata(path)?;
+    if !md.file_type().is_file() {
+        return Err(VaultError::other("not a regular file"));
+    }
+    let mut buf = Vec::with_capacity(n);
+    File::open(path)?.take(n as u64).read_to_end(&mut buf)?;
+    Ok(buf)
+}
+
 /// Read a file, refusing anything larger than `cap` bytes (DoS guard for hostile cloud files).
 pub fn read_capped(path: &Path, cap: usize) -> Result<Vec<u8>> {
     // Only plain files: a FIFO/device would block forever, a symlink could point anywhere.

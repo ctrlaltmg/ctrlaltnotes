@@ -3,7 +3,7 @@
 //! Raw-socket tests against the real server: the security properties are properties of the
 //! bytes on the wire, so we speak HTTP by hand.
 use ctrlaltnotes_core::KDF_MIN;
-use ctrlaltnotes_server::{start, Running, WebConfig};
+use ctrlaltnotes_test_host::{start, Running, WebConfig};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
@@ -86,7 +86,8 @@ fn serves_ui_with_strict_headers() {
         "/viz.js",
         "/api.js",
         "/quick.js",
-        "/app.js",
+        "/core.js",
+        "/main.js",
     ] {
         let resp = get(&r, p, None);
         assert_eq!(status(&resp), 200, "{p}");
@@ -106,6 +107,26 @@ fn serves_ui_with_strict_headers() {
 }
 
 #[test]
+fn every_ui_file_is_served() {
+    // a module or asset added to ui/ but not to the server's table would break the web version
+    let (_d, r) = boot();
+    let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui");
+    for sub in ["", "lang/"] {
+        for e in std::fs::read_dir(ui.join(sub)).unwrap() {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            if name.ends_with(".js") || name.ends_with(".css") {
+                assert_eq!(
+                    status(&get(&r, &format!("/{sub}{name}"), None)),
+                    200,
+                    "{sub}{name}"
+                );
+            }
+        }
+    }
+    r.shutdown();
+}
+
+#[test]
 fn ui_has_no_inline_script_or_style_and_no_remote_urls() {
     let (_d, r) = boot();
     let html = body(&get(&r, "/", None)).to_string();
@@ -117,7 +138,16 @@ fn ui_has_no_inline_script_or_style_and_no_remote_urls() {
         assert!(!l.contains("http"), "remote script: {l}");
     }
     for f in [
-        "/app.js",
+        "/core.js",
+        "/passwords.js",
+        "/screens.js",
+        "/sidebar.js",
+        "/menus.js",
+        "/settings.js",
+        "/editor.js",
+        "/attachments.js",
+        "/extras.js",
+        "/main.js",
         "/api.js",
         "/md.js",
         "/viz.js",
@@ -438,7 +468,7 @@ fn only_loopback_is_bound() {
 // ------------------------------------------------------------ pentest regressions
 #[test]
 fn slowloris_is_cut_off_by_the_overall_deadline() {
-    ctrlaltnotes_server::set_request_deadline_ms(1500);
+    ctrlaltnotes_test_host::set_request_deadline_ms(1500);
     let (_d, r) = boot();
     let mut s = TcpStream::connect(("127.0.0.1", r.port)).unwrap();
     s.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
@@ -468,25 +498,8 @@ fn slowloris_is_cut_off_by_the_overall_deadline() {
         };
     }
     assert!(cut, "slow client was never disconnected");
-    ctrlaltnotes_server::set_request_deadline_ms(20_000);
+    ctrlaltnotes_test_host::set_request_deadline_ms(20_000);
     r.shutdown();
-}
-
-#[test]
-fn launch_page_keeps_the_token_off_the_command_line() {
-    let url = "http://localhost:1234/#abcdef";
-    let p = ctrlaltnotes_server::write_launch_page(url).unwrap();
-    let html = std::fs::read_to_string(&p).unwrap();
-    assert!(html.contains(url));
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
-    let _ = std::fs::remove_file(p);
 }
 
 #[test]

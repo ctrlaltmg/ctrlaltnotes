@@ -69,7 +69,7 @@ Download from the [releases page](https://github.com/ctrlaltmg/ctrlaltnotes/rele
 | macOS 11+ (Apple silicon and Intel) | `CtrlAltNotes_…_universal.dmg` |
 | Windows 10 / 11 | `CtrlAltNotes_…_x64-setup.exe` |
 | Linux | `.deb` (Debian, Ubuntu), `.rpm` (Fedora), `.AppImage` (any distribution) |
-| Web version (runs only on your computer) | `ctrlaltnotes-web-…` |
+| iPhone, iPad, Android | coming (built by CI as previews; not in the stores yet) |
 
 **Verify before installing.** The alpha is not code-signed yet, so macOS and Windows will warn. Check that your download is exactly what GitHub built from this source. Download `SHA256SUMS` from the same release, then:
 
@@ -103,7 +103,7 @@ Shortcuts: `Ctrl`/`Cmd` + `B` sidebar, `E` preview, `L` lock. The full **[user g
 | Roadmap (next 12 months, and what will never be added) | [`ROADMAP.md`](ROADMAP.md) |
 | Why the security claims hold (assurance case) | [`docs/technical/21-assurance-case.md`](docs/technical/21-assurance-case.md) |
 
-**Codebases.** All of the software (core, apps, web version, UI, tests, technical docs) is in this one repository. The website [ctrlaltnotes.com](https://ctrlaltnotes.com) is static HTML built from a separate repository; it is not part of the released software and ships nothing you install.
+**Codebases.** All of the software (core, apps, UI, tests, technical docs) is in this one repository. The website [ctrlaltnotes.com](https://ctrlaltnotes.com) is static HTML built from a separate repository; it is not part of the released software and ships nothing you install.
 
 ## Security
 
