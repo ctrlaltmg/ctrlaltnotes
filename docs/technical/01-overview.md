@@ -24,7 +24,7 @@ CtrlAltNotes is one Rust backend with one front end, packaged three ways.
 |---|---|---|
 | `crates/core/` | Vault format, crypto, sync (folder + bundle), password policy, quick-unlock slot, ZIP writer | `#![forbid(unsafe_code)]`; no I/O outside the vault and sync directories |
 | `crates/service/` | `Service::dispatch(cmd, args, host_path)`: the **only** entry point | Throttling, idle lock, settings, command validation |
-| `crates/server/` | Web host: hardened `std`-only HTTP server on loopback | Binary `ctrlaltnotes-web` |
+| `crates/test-host/` | Test host for the browser suites: hardened `std`-only HTTP server on loopback; never released | Binary `ctrlaltnotes-test-host` |
 | `app/` | Native macOS/Windows/Linux shell (Tauri 2) | One IPC command, `rpc` |
 | `ui/` | The one front end: HTML, CSS, vanilla JS, no framework, no build step | Shared by both hosts |
 | `brand/` | Script that generates every icon and logo | `make_brand.py` |
@@ -34,7 +34,7 @@ The website (ctrlaltnotes.com: landing page and the published version of these d
 ## Layers and trust boundaries
 
 1. **UI**: untrusted input producer. It renders notes with DOM APIs only (no `innerHTML`) and never receives a file path.
-2. **Host**: transports one JSON command at a time. The Tauri host opens native dialogs itself; the web host binds loopback and demands a bearer token.
+2. **Host**: transports one JSON command at a time. The Tauri host opens native dialogs itself (desktop) or offers none (phones); the test host binds loopback and demands a bearer token.
 3. **Service**: validates every argument, enforces that the vault is unlocked, applies the unlock back-off and the idle lock.
 4. **Core**: all cryptography and file formats.
 

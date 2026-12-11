@@ -15,7 +15,7 @@ Note titles, bodies, folder names and the folder structure, **at rest** and **in
 |---|---|---|
 | **Cloud provider / anyone with the synced folder** | See the number, rounded size and modification time of files; delete, replace or replay files | Read content; forge a file that authenticates; silently change a note |
 | **Someone who steals the vault folder** | Try passwords offline (Argon2id 64 MiB, t=3, p=4 slows this) | Read notes without the password or recovery key |
-| **Other local users or processes** (web version) | Connect to localhost | Use the API without the 256-bit token; read it from `ps`; rebind DNS |
+| **Other local users or processes** (test host, during tests) | Connect to localhost | Use the API without the 256-bit token; read it from `ps`; rebind DNS |
 | **Malicious note content** | Attempt XSS, ReDoS, huge input | Execute script, load remote content, freeze the UI |
 | **Malware on the unlocked computer** | Everything | Out of scope |
 
@@ -28,7 +28,7 @@ Note titles, bodies, folder names and the folder structure, **at rest** and **in
 * Vault folder switching: the path comes only from a native dialog; refused while unlocked; only empty folders or existing vaults; never the current sync target; symlinks refused; the stored choice is re-validated at start; the unlock throttle is kept across switches.
 * Release gate (`scripts/check.sh`, also in CI): `rustfmt`, `clippy --all-targets -D warnings`, release tests, `cargo audit` (RustSec), JavaScript syntax check.
 * Private file permissions; atomic writes.
-* Web host and CSP: see [Web host](07-web-host.md).
+* App window CSP: see [Desktop app](09-desktop-app.md); test host: see [Test host](07-test-host.md).
 * Desktop: no server, no open port, one IPC command, native dialogs in Rust, scoped permissions.
 * Password policy (NIST SP 800-63B-4): [details](05-password-policy.md).
 * Selection-based export; destination chosen natively; exported plaintext is the user's responsibility. Locked notes are exported as a placeholder, never as text.

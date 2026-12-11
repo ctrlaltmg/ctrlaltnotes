@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! The application backend, written once and used by BOTH front ends:
-//!   * `ctrlaltnotes-server`  (web version: HTTP -> `Service::dispatch`)
+//!   * `ctrlaltnotes-test-host` (test suites only, never released: HTTP -> `Service::dispatch`)
 //!   * `app`                 (native macOS / Windows / Linux apps: IPC -> `Service::dispatch`)
 //!
 //! Every UI action is a command name + JSON arguments. Commands that need a file-system path
@@ -28,7 +28,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Errors as seen by a front end. `wire()` is the exact string sent to the UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +106,8 @@ pub struct ServiceConfig {
     pub settings_path: Option<PathBuf>,
     /// Host can show native pickers (desktop app). The web host cannot.
     pub can_pick_paths: bool,
+    /// Running on a phone (iOS, Android): reported to the UI, which adapts.
+    pub mobile: bool,
     /// Fixed sync target (web host, from launch flags). Overrides persisted settings.
     pub sync_override: Option<SyncTarget>,
     pub idle_lock: Duration,
@@ -115,6 +117,14 @@ pub struct ServiceConfig {
     /// user chose instead of `vault_dir` (desktop). `None` = nothing persisted (web, tests).
     /// Settings of a chosen vault live next to this file in `vaults/<hash>.json`.
     pub app_state_path: Option<PathBuf>,
+}
+
+/// Interface languages the UI ships (`system` = follow the operating system, the default).
+/// Must match the tables in `ui/lang/`.
+pub const LANGUAGES: &[&str] = &["system", "en", "pt", "es", "fr", "de"];
+
+fn language_ok(l: &str) -> Option<&'static str> {
+    LANGUAGES.iter().copied().find(|x| *x == l)
 }
 
 /// Colour theme of the UI. Dark is the default.
@@ -149,6 +159,7 @@ impl ServiceConfig {
             vault_dir,
             settings_path: None,
             can_pick_paths: false,
+            mobile: false,
             sync_override: None,
             idle_lock: Duration::from_secs(300),
             kdf: None,
@@ -227,13 +238,18 @@ fn same_place(a: &Path, b: &Path) -> bool {
     c(a) == c(b)
 }
 
-fn load_app_state(path: &Path) -> (Theme, Option<PathBuf>) {
+fn load_app_state(path: &Path) -> (Theme, &'static str, Option<PathBuf>) {
     let Ok(raw) = read_capped(path, 16384) else {
-        return (Theme::Dark, None);
+        return (Theme::Dark, "system", None);
     };
     let Ok(Value::Object(m)) = serde_json::from_slice::<Value>(&raw) else {
-        return (Theme::Dark, None);
+        return (Theme::Dark, "system", None);
     };
+    let language = m
+        .get("language")
+        .and_then(|t| t.as_str())
+        .and_then(language_ok)
+        .unwrap_or("system");
     let theme = m
         .get("theme")
         .and_then(|t| t.as_str())
@@ -243,7 +259,7 @@ fn load_app_state(path: &Path) -> (Theme, Option<PathBuf>) {
         .get("vault_dir")
         .and_then(|d| d.as_str())
         .map(PathBuf::from);
-    (theme, dir)
+    (theme, language, dir)
 }
 
 /// User preferences (not secret). Stored in the settings file next to the sync target.
@@ -293,9 +309,14 @@ struct Inner {
     /// Settings file of the vault in use (`None` = not persisted).
     settings_path: Option<PathBuf>,
     theme: Theme,
+    language: &'static str,
     settings: Settings,
     vault: Option<Vault>,
+    /// Last user activity, on two clocks: `Instant` cannot be moved by changing the time, but
+    /// on macOS and iOS it stops while the device sleeps; the wall clock keeps running. The
+    /// idle lock fires when EITHER says the limit has passed.
     last: Instant,
+    last_wall: SystemTime,
     fails: u32,
     locked_until: Option<Instant>,
     /// Separate throttle for note passwords (a locked note inside an unlocked vault).
@@ -318,13 +339,38 @@ impl Drop for SyncBusy<'_> {
 pub struct Service {
     cfg: ServiceConfig,
     inner: Mutex<Inner>,
+    /// Where events for the UI go (set by the host; `None` = nobody listening). Separate from
+    /// `inner` and called only after `inner` is released, so a slow listener never holds up
+    /// the vault.
+    events: Mutex<Option<EventSink>>,
+}
+
+/// Receives events pushed to the UI: `(name, data)`. Names and data are fixed by the service
+/// and never carry note content: `locked` {reason: "idle" | "user" | "app"}, `background`,
+/// `foreground`.
+pub type EventSink = Box<dyn Fn(&str, Value) + Send + Sync>;
+
+impl Inner {
+    fn touch(&mut self) {
+        self.last = Instant::now();
+        self.last_wall = SystemTime::now();
+    }
+
+    /// Idle for longer than `limit` by either clock. A wall clock set back is ignored (the
+    /// monotonic clock still counts); one set forward locks early, which is the safe side.
+    fn idle_longer_than(&self, limit: Duration) -> bool {
+        self.last.elapsed() > limit
+            || SystemTime::now()
+                .duration_since(self.last_wall)
+                .is_ok_and(|d| d > limit)
+    }
 }
 
 impl Service {
     pub fn new(cfg: ServiceConfig) -> Arc<Service> {
-        let (theme, picked) = match cfg.app_state_path.as_deref() {
+        let (theme, language, picked) = match cfg.app_state_path.as_deref() {
             Some(p) => load_app_state(p),
-            None => (Theme::Dark, None),
+            None => (Theme::Dark, "system", None),
         };
         // The app-state file is not authenticated either: a stored folder must pass the same
         // checks as a freshly picked one, or the default vault is used.
@@ -343,9 +389,11 @@ impl Service {
                 vault_dir,
                 settings_path,
                 theme,
+                language,
                 settings,
                 vault: None,
                 last: Instant::now(),
+                last_wall: SystemTime::now(),
                 fails: 0,
                 locked_until: None,
                 note_fails: 0,
@@ -353,6 +401,7 @@ impl Service {
                 sync,
                 syncing: false,
             }),
+            events: Mutex::new(None),
         });
         // Idle auto-lock watchdog. Holds only a Weak reference so dropping the service stops it.
         let weak = Arc::downgrade(&svc);
@@ -373,27 +422,79 @@ impl Service {
 
     /// Lock the vault (wipes keys + decrypted content) if idle for too long.
     pub fn tick(&self) {
-        let mut g = self.lock_inner();
-        let limit = match g.settings.auto_lock {
-            Some(0) => None, // the user chose "never"
-            Some(secs) => Some(Duration::from_secs(secs)),
-            None => Some(self.cfg.idle_lock),
-        };
-        if g.vault.is_some() && limit.is_some_and(|l| g.last.elapsed() > l) {
-            if let Some(v) = g.vault.as_mut() {
-                v.lock();
+        let locked = {
+            let mut g = self.lock_inner();
+            let limit = match g.settings.auto_lock {
+                Some(0) => None, // the user chose "never"
+                Some(secs) => Some(Duration::from_secs(secs)),
+                None => Some(self.cfg.idle_lock),
+            };
+            if g.vault.is_some() && limit.is_some_and(|l| g.idle_longer_than(l)) {
+                Self::wipe(&mut g)
+            } else {
+                false
             }
-            g.vault = None;
+        };
+        if locked {
+            self.emit("locked", serde_json::json!({ "reason": "idle" }));
         }
     }
 
     /// Lock immediately (window closed, app quitting).
     pub fn lock_now(&self) {
-        let mut g = self.lock_inner();
-        if let Some(v) = g.vault.as_mut() {
-            v.lock();
+        let locked = Self::wipe(&mut self.lock_inner());
+        if locked {
+            self.emit("locked", serde_json::json!({ "reason": "app" }));
         }
-        g.vault = None;
+    }
+
+    /// Wipe keys and decrypted content. True if a vault was open.
+    fn wipe(g: &mut Inner) -> bool {
+        match g.vault.as_mut() {
+            Some(v) => {
+                v.lock();
+                g.vault = None;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Tests: make the wall clock say the last activity was `ago` earlier, while the monotonic
+    /// clock does not move (what a Mac or phone asleep for `ago` looks like).
+    #[doc(hidden)]
+    pub fn pretend_slept(&self, ago: Duration) {
+        let mut g = self.lock_inner();
+        g.last_wall = g.last_wall.checked_sub(ago).unwrap_or(g.last_wall);
+    }
+
+    /// Where UI events go from now on (replaces any earlier listener; `None` stops them).
+    pub fn set_event_sink(&self, sink: Option<EventSink>) {
+        *self.events.lock().unwrap_or_else(|e| e.into_inner()) = sink;
+    }
+
+    fn emit(&self, name: &str, data: Value) {
+        if let Some(f) = self
+            .events
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            f(name, data);
+        }
+    }
+
+    /// The app went to the background (phones: another app or the home screen). The UI
+    /// saves, covers the note and syncs; time keeps counting toward the idle lock.
+    pub fn app_backgrounded(&self) {
+        self.emit("background", Value::Object(Map::new()));
+    }
+
+    /// The app is in front again. A vault idle for longer than the limit meanwhile is locked
+    /// now, before the UI shows anything (the watchdog may not have run while suspended).
+    pub fn app_foregrounded(&self) {
+        self.tick();
+        self.emit("foreground", Value::Object(Map::new()));
     }
 
     pub fn can_pick_paths(&self) -> bool {
@@ -506,6 +607,7 @@ impl Service {
         }
         let mut m = Map::new();
         m.insert("theme".to_string(), vs(g.theme.name()));
+        m.insert("language".to_string(), vs(g.language));
         if g.vault_dir != self.cfg.vault_dir {
             let s = g
                 .vault_dir
@@ -549,7 +651,7 @@ impl Service {
             let mut guard = self.lock_inner();
             let g: &mut Inner = &mut guard;
             if !auto {
-                g.last = Instant::now();
+                g.touch();
             }
             let target = g
                 .sync
@@ -589,6 +691,9 @@ impl Service {
             ("errors", num(rep.errors.len() as i64)),
             ("rolled_back", num(rep.rolled_back.len() as i64)),
             ("unchanged", num(rep.unchanged as i64)),
+            ("merged", num(rep.merged.len() as i64)),
+            ("purged", num(rep.purged as i64)),
+            ("trashed_missing", num(rep.trashed_missing.len() as i64)),
         ]))
     }
 
@@ -612,7 +717,7 @@ impl Service {
         let background =
             cmd == "status" || (cmd == "sync_now" && a.get("auto") == Some(&Value::Bool(true)));
         if !background {
-            g.last = Instant::now();
+            g.touch();
         }
         match cmd {
             "status" => Ok(self.status(g)),
@@ -671,6 +776,11 @@ impl Service {
                 self.save_app_state(g)?;
                 Ok(ok())
             }
+            "set_language" => {
+                g.language = language_ok(req_str(a, "language")?).ok_or_else(bad)?;
+                self.save_app_state(g)?;
+                Ok(ok())
+            }
             "open_vault_folder" => {
                 if !self.cfg.can_pick_paths {
                     return Err(ApiError::Bad("not available here".to_string()));
@@ -709,11 +819,25 @@ impl Service {
             }
 
             "lock" => {
-                if let Some(v) = g.vault.as_mut() {
-                    v.lock();
-                }
-                g.vault = None;
+                // the UI that asked shows the lock screen itself: no event needed
+                Self::wipe(g);
                 Ok(ok())
+            }
+            "rotate_key" => {
+                Self::vault_mut(g)?; // must be unlocked
+                if g.syncing {
+                    return Err(ApiError::Bad("wait for the sync to finish".to_string()));
+                }
+                // the password is a guess here too: same throttle as unlocking
+                Self::check_throttle(g)?;
+                let r = Self::vault_mut(g)?.rotate_master_key(req_str(a, "password")?, None);
+                Self::record_unlock_result(g, &r);
+                r?;
+                let rec = Self::vault_mut(g)?
+                    .new_recovery_key()
+                    .unwrap_or("")
+                    .to_string();
+                Ok(obj(vec![("recovery_key", vs(&rec))]))
             }
             "change_password" => {
                 Self::vault_mut(g)?; // must be unlocked
@@ -1195,7 +1319,9 @@ impl Service {
             ("sync", sync),
             ("sync_label", label),
             ("can_pick", Value::Bool(self.cfg.can_pick_paths)),
+            ("mobile", Value::Bool(self.cfg.mobile)),
             ("theme", vs(g.theme.name())),
+            ("language", vs(g.language)),
             (
                 "vault_custom",
                 Value::Bool(g.vault_dir != self.cfg.vault_dir),

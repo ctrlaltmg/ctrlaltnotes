@@ -33,7 +33,7 @@ HTTP status codes: 200, 400 (bad request), 401 (token), 403 (host/origin), 404, 
 
 | Command | Arguments | Result |
 |---|---|---|
-| `status` | none | `{exists, unlocked, sync, sync_label, can_pick, theme, vault_custom, vault_label, idle_lock, quick, settings}` |
+| `status` | none | `{exists, unlocked, sync, sync_label, can_pick, mobile, theme, language, vault_custom, vault_label, idle_lock, quick, settings}` (`mobile` = running on a phone) |
 | `touch` | none | `{ok}`; resets the idle timer |
 | `create_vault` | `password` | `{recovery_key}`; applies the [password policy](05-password-policy.md) |
 | `unlock` | `password` **or** `recovery` | `{ok}` |
@@ -41,6 +41,7 @@ HTTP status codes: 200, 400 (bad request), 401 (token), 403 (host/origin), 404, 
 | `join_vault` | `kind` (`folder`/`bundle`), `password`; path from native dialog | `{ok}` (desktop only) |
 | `lock` | none | `{ok}` |
 | `change_password` | `old`, `new` | `{recovery_key}` (new); throttled; removes the quick slot |
+| `rotate_key` | `password` | `{recovery_key}` (new); replaces the master key and writes every object again; throttled; removes the quick slot; refused while a sync runs |
 | `open_vault_folder` | none; path from native dialog | `{ok}` (desktop only, vault must be locked). Folder must be absolute, a real directory (not a symlink), and either contain `vault.json` or be empty (dot-files ignored). The current sync target is refused. Locks, loads that vault's own settings and sync target, remembers the choice. Does **not** reset the unlock throttle |
 | `use_default_vault` | none | `{ok}` (desktop only, vault must be locked); back to the host's default vault folder |
 
@@ -96,13 +97,15 @@ See [Note features](20-note-features.md). Every `id` / `note` argument must be a
 
 | Command | Arguments | Result |
 |---|---|---|
-| `sync_now` | `auto?` (bool) | report `{pushed,pulled,conflicts,errors,rolled_back,unchanged}` (counts; `rolled_back` = older copies found and repaired, the app warns; `unchanged` = files not read again because nothing changed); `auto:true` does not reset the idle timer |
+| `sync_now` | `auto?` (bool) | report `{pushed,pulled,conflicts,errors,rolled_back,unchanged,merged,purged,trashed_missing}` (counts; `rolled_back` = older copies found and repaired, the app warns; `unchanged` = files not read again because nothing changed; `merged` = notes edited on both sides and combined; `purged` = deletion records older than 180 days removed; `trashed_missing` = unchanged items missing after this device was away over 180 days, moved to the trash, the app warns); `auto:true` does not reset the idle timer |
 | `set_sync` | `kind`; path from native dialog | `{ok}` (desktop) |
 | `clear_sync` | none | `{ok}` |
 
 ## Settings
 
 `set_theme` takes `theme` = `"dark"` (default), `"light"` or `"system"`. Allowed while locked (not secret); stored app-wide, not per vault. `status.theme` reports it.
+
+`set_language` takes `language` = `"system"` (default: the operating system's language, English if the app has no translation for it), `"en"`, `"pt"`, `"es"`, `"fr"` or `"de"`. Allowed while locked; stored app-wide next to the theme. `status.language` reports it.
 
 `set_settings` accepts any of: `auto_sync` (bool), `sync_interval` (15–3600), `live_preview` (bool), `toolbar` (bool), `daily_note` (bool: show the **Today** button), `start_note` (`"blank"` or `"last"`), `auto_lock` (seconds: `0` = never, otherwise 60–7200). Defaults: `true`, `60`, `true`, `true`, `true`, `"blank"`, the host's idle limit (300 s). `status.settings.auto_lock` and `status.idle_lock` report the effective value; `0` means never. With `start_note = "last"` the UI opens the most recently modified note after unlocking. `status.settings` returns the current values.
 

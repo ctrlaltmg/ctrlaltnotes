@@ -65,7 +65,7 @@ opener permission. Documented, not "fixed": see the limits below.
   zeroized). Disable crash dumps / swap if that matters to you.
 * A corrupt or hostile file in the sync folder is reported and skipped; a garbage remote `vault.json` stays until repaired (sync restores
   it from the local header only when the garbage is newer and implausible).
-* The web version's launch token is the only credential once the vault is unlocked; protect the terminal/URL. Windows has no exclusive
+* The test host's launch token (tests only; never released) is the only credential once its test vault is unlocked. Windows has no exclusive
   port bind in this build.
 * Losing `state.can` (device-local sync state) causes spurious conflict copies on the next sync (nothing is lost).
 * The quick-unlock slot survives a password change made on another device and its `rp_id` (`localhost`) is shared by all ports.

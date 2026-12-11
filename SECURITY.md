@@ -13,7 +13,7 @@ Report it privately through GitHub:
 
 Please include:
 
-* the affected version or commit, and platform (macOS, Windows, Linux, web version);
+* the affected version or commit, and platform (macOS, Windows, Linux, iOS, Android);
 * steps to reproduce or a proof of concept;
 * the impact you expect (for example: plaintext disclosure, key recovery, code execution in the
   window, bypass of the unlock throttle).
@@ -33,7 +33,7 @@ publish after notifying us.
 ## Scope
 
 In scope: everything in this repository: `crates/core` (cryptography, vault format, sync),
-`crates/service`, `crates/server` (the localhost web host), `app/` (desktop shell), `ui/`.
+`crates/service`, `app/` (desktop and phone app), `ui/`. `crates/test-host` (the server the browser tests drive) is not released, but reports about it are welcome too.
 
 Out of scope: an attacker who controls the unlocked computer (malware, a keylogger), lost
 passwords or recovery keys, denial of service from your own cloud provider. See

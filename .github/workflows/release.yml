@@ -1,12 +1,18 @@
 # Release: runs when a version tag (v*) is pushed. Builds every platform on GitHub's runners (never
 # on a laptop), runs the tests first, then creates a DRAFT pre-release with:
-#   * the installers / packages and the web binaries,
+#   * the installers and packages for macOS, Windows and Linux,
 #   * SHA256SUMS,
 #   * a CycloneDX SBOM of the Rust dependencies,
 #   * SLSA build-provenance attestations for every file (verify with `gh attestation verify`).
 # Nothing is published until you review the draft and press "Publish release".
-# Binaries are not code-signed yet (no Apple Developer ID / Windows certificate); the release notes
-# say so and explain how to verify the files instead.
+# Code signing, so installing from the internet shows no security warning:
+#   * macOS: signed with the Developer ID certificate and notarized by Apple (Tauri does both),
+#     when the repository variable APPLE_TEAM_ID is set;
+#   * Windows: the app and then its installer are signed by SignPath (free for open source),
+#     when the repository variable SIGNPATH_ORGANIZATION_ID is set;
+#   * Linux packages need no signature to install; the checksums and attestations cover them.
+# The keys are secrets of the protected `release` environment (approve each release there); no
+# key is ever on a laptop. Without the variables the builds are unsigned, as before.
 name: release
 
 on:
@@ -44,6 +50,10 @@ jobs:
             tauri_args: ""
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    environment: release       # signing secrets; can require an approval for every release
+    permissions:
+      contents: read
+      actions: read            # SignPath reads the artifact it signs and checks it came from this run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,27 +73,112 @@ jobs:
         run: cargo test --workspace --exclude ctrlaltnotes-desktop --release --locked
       - name: Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
-      - name: Desktop app
+      - name: Desktop app (macOS, Linux)
+        if: runner.os != 'Windows'
         shell: bash
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
+          SIGN_MAC: ${{ runner.os == 'macOS' && vars.APPLE_TEAM_ID != '' }}
+          CAN_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CAN_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          CAN_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          CAN_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          CAN_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          CAN_APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          if [ "$SIGN_MAC" = true ]; then
+            # Tauri signs with this identity (hardened runtime), then notarizes and staples
+            export APPLE_CERTIFICATE="$CAN_APPLE_CERTIFICATE" APPLE_CERTIFICATE_PASSWORD="$CAN_APPLE_CERTIFICATE_PASSWORD"
+            export APPLE_SIGNING_IDENTITY="$CAN_APPLE_SIGNING_IDENTITY"
+            export APPLE_API_ISSUER="$CAN_APPLE_API_ISSUER" APPLE_API_KEY="$CAN_APPLE_API_KEY"
+            export APPLE_API_KEY_PATH="$RUNNER_TEMP/notary.p8"
+            ( umask 077; printf '%s' "$CAN_APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH" )
+          fi
+          unset CAN_APPLE_CERTIFICATE CAN_APPLE_CERTIFICATE_PASSWORD CAN_APPLE_API_KEY_P8
+          cargo tauri build --bundles ${{ matrix.bundles }} ${{ matrix.tauri_args }}
+          rm -f "$RUNNER_TEMP/notary.p8"
+          if [ "$SIGN_MAC" = true ]; then
+            app=$(find target -maxdepth 6 -path '*/release/bundle/macos/CtrlAltNotes.app' | head -1)
+            codesign --verify --deep --strict --verbose=2 "$app"
+            spctl --assess --type execute --verbose=4 "$app"      # what Gatekeeper decides on download
+            xcrun stapler validate "$app"
+          fi
+
+      # ---- Windows: unsigned without SignPath; with it, sign the app, pack the installer around
+      # the signed app, then sign the installer (SignPath cannot sign inside an NSIS installer)
+      - name: Desktop app (Windows, unsigned)
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID == ''
+        shell: bash
         run: cargo tauri build --bundles ${{ matrix.bundles }} ${{ matrix.tauri_args }}
-      - name: Web version binary
+      - name: Windows app without installer
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
         shell: bash
         run: |
           set -euo pipefail
-          if [ "${{ runner.os }}" = macOS ]; then
-            # one universal binary for Apple silicon and Intel Macs
-            for t in aarch64-apple-darwin x86_64-apple-darwin; do
-              cargo build --release --locked -p ctrlaltnotes-server --target "$t"
-            done
-            mkdir -p target/release
-            lipo -create -output target/release/ctrlaltnotes-web \
-              target/aarch64-apple-darwin/release/ctrlaltnotes-web target/x86_64-apple-darwin/release/ctrlaltnotes-web
-            lipo -info target/release/ctrlaltnotes-web
-          else
-            cargo build --release --locked -p ctrlaltnotes-server
-          fi
+          cargo tauri build --no-bundle
+          mkdir -p unsigned-exe && cp target/release/ctrlaltnotes-desktop.exe unsigned-exe/
+      - id: up-exe
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-exe
+          path: unsigned-exe/
+          retention-days: 1
+      - name: Sign the app (SignPath)
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          connector-url: https://githubactions.connectors.signpath.io
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: app-exe
+          github-artifact-id: ${{ steps.up-exe.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-exe
+      - name: Installer around the signed app
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sig = Get-AuthenticodeSignature signed-exe/ctrlaltnotes-desktop.exe
+          if ($sig.Status -ne 'Valid') { throw "the app came back without a valid signature: $($sig.Status)" }
+          Copy-Item signed-exe/ctrlaltnotes-desktop.exe target/release/ctrlaltnotes-desktop.exe -Force
+          cargo tauri bundle --bundles ${{ matrix.bundles }}
+          New-Item -ItemType Directory unsigned-setup | Out-Null
+          Get-ChildItem target/release/bundle/nsis/CtrlAltNotes*-setup.exe | Copy-Item -Destination unsigned-setup/
+      - id: up-setup
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-setup
+          path: unsigned-setup/
+          retention-days: 1
+      - name: Sign the installer (SignPath)
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          connector-url: https://githubactions.connectors.signpath.io
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.up-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-setup
+      - name: Use the signed installer
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-ChildItem signed-setup/*.exe | ForEach-Object {
+            $sig = Get-AuthenticodeSignature $_.FullName
+            if ($sig.Status -ne 'Valid') { throw "$($_.Name) has no valid signature: $($sig.Status)" }
+            Copy-Item $_.FullName target/release/bundle/nsis/ -Force
+          }
       - name: Collect files
         shell: bash
         run: |
@@ -93,13 +188,8 @@ jobs:
           # only our own packages: Tauri also keeps its downloaded tools (linuxdeploy-*.AppImage) in bundle/
           find target -path '*/release/bundle/*' -type f -name 'CtrlAltNotes*' \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp {} dist/ \;
           if ls dist | grep -v '^CtrlAltNotes' | grep -q .; then echo "unexpected files in dist:"; ls dist; exit 1; fi
-          case "${{ runner.os }}" in
-            Windows) cp target/release/ctrlaltnotes-web.exe "dist/ctrlaltnotes-web-${ver}-windows-x64.exe" ;;
-            macOS)   cp target/release/ctrlaltnotes-web     "dist/ctrlaltnotes-web-${ver}-macos-universal" ;;
-            Linux)   cp target/release/ctrlaltnotes-web     "dist/ctrlaltnotes-web-${ver}-linux-x64" ;;
-          esac
           ls -la dist
-          test "$(ls dist | wc -l)" -ge 2
+          test "$(ls dist | wc -l)" -ge 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ matrix.name }}
@@ -147,8 +237,15 @@ jobs:
       - name: Draft pre-release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNED_MAC: ${{ vars.APPLE_TEAM_ID != '' }}
+          SIGNED_WIN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
         run: |
           set -euo pipefail
+          mac="the macOS app is **not signed yet**, so macOS will warn"
+          win="the Windows installer is **not signed yet**, so Windows will warn"
+          if [ "$SIGNED_MAC" = true ]; then mac="the macOS app is signed and notarized by Apple"; fi
+          if [ "$SIGNED_WIN" = true ]; then win="the Windows installer and app are signed (SignPath Foundation)"; fi
+          SIGNING_NOTE="Signing: ${mac}; ${win}."
           cat > notes.md <<NOTES
           **Alpha release: for testing, not for important notes yet.** Keep a copy of anything you write.
           See the [changelog](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/technical/18-changelog.md) and the [known limits](https://ctrlaltnotes.com/docs/technical/known-limits).
@@ -159,10 +256,9 @@ jobs:
           | macOS 11+ (Apple silicon and Intel) | \`.dmg\` |
           | Windows 10/11 | \`-setup.exe\` |
           | Linux | \`.deb\` (Debian/Ubuntu), \`.rpm\` (Fedora), \`.AppImage\` (any) |
-          | Web version (runs locally) | \`ctrlaltnotes-web-*\` |
 
           ### Verify before you install
-          The apps are **not code-signed yet**, so macOS and Windows will warn. Verify instead that the file is exactly what this repository built:
+          ${SIGNING_NOTE} Either way, you can check that a file is exactly what this repository built:
 
           \`\`\`bash
           gh attestation verify <downloaded-file> --repo ${GITHUB_REPOSITORY}

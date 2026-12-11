@@ -30,10 +30,17 @@ Every object carries a hybrid logical clock `hlc = (wall_ms, counter, device)`.
 4. If only one side moved past `base`, that side wins.
 5. If **both** moved and contents differ:
     * **Field merge**: `state.can` also remembers a fingerprint of each object's **text** (title, body, name, lock) and of its **place and flags** (folder, pinned, favourite, archived, trash) at the last sync. Each part is taken from the side that changed it, so a pin, move or trash on one device and an edit on another are both kept, and the merged result is written as a new version.
-    * **Notes whose text changed on both sides**: the newer (by clock) wins; the other becomes a **conflict copy** (a new note), so no text is lost. A locked note's copy stays locked with the same password.
+    * **Notes whose text changed on both sides: three-way merge.** Each device keeps the text it last synced of every note (`bases/<id>.can`, sealed like an object, type `B`, never synced). The two edits are compared with that shared text line by line (`merge.rs`, Myers diff) and combined when they change different lines; the title is taken from the side that changed it. The merge refuses, and the old rule applies, when both changed the same or neighbouring lines (or both changed the title), when the note is locked (its text is only readable with the note password, so it has no base file), when the text is very large or very different (over 20,000 lines or 1,000 edit steps), and when the base file does not match the fingerprint in `state.can` (stale, swapped or restored). No conflict markers are ever written into a note.
+    * **Old rule (no merge possible)**: the newer (by clock) wins; the other becomes a **conflict copy** (a new note), so no text is lost. A locked note's copy stays locked with the same password.
     * **Live vs tombstone**: live wins (an edit beats a delete).
     * Objects synced before this version have no fingerprint yet: for them the newer side wins and a conflict copy is kept if the text differs, as before.
 6. A side **older than `base`** is a replay or rollback and never wins (see [pentest F-02](14-pentest-report.md)).
+
+### Deletion records
+
+Deleting for good leaves a **tombstone** (a small sealed object saying "deleted", with its clock), so every device learns of the deletion. Tombstones are kept **180 days** (`TOMBSTONE_KEEP_MS`); after that, a sync removes them from this device and from the sync folder, but only when every file in the folder could be read (otherwise an unread newer copy could be left behind). A device that already lost the folder's copy drops its own and does not push it back.
+
+A device that has not synced with that folder (or bundle file) for longer than 180 days may still hold a live copy of something deleted and purged in the meantime. For it, an item it did **not change** since its last sync and no longer finds in the folder is moved to **its trash** (and synced so), where it can be restored for 30 days, instead of coming back to life everywhere. An item it **did** change is kept as a note, as an edit always beats a deletion. Within the 180 days a missing file is restored from the device as before (the cloud lost it), and a folder never synced before changes nothing. `state.can` keeps the time of the last sync with each place for this.
 
 ## Trust rules for remote files
 
@@ -47,6 +54,10 @@ Every object carries a hybrid logical clock `hlc = (wall_ms, counter, device)`.
 * When a side holds a copy **older than the last sync** (step 6 above), the report lists it as `rolled_back` and the app shows a warning: this happens when a cloud provider restores old file versions, after restoring a backup, or in a rollback attack. The newer copy is kept and written back.
 * The bytes verified are the bytes copied.
 * **Only changed files are read.** For every file in the sync folder the device remembers, inside its sealed `state.can`, the file's size and modification time when it last read it and the clock of what it held. A file whose size and time are unchanged, while the local copy still has that clock, is not read or decrypted again: the two are known to be the same. Anything else (a new, changed or removed file, or a local edit) goes through the full rules above. Files are trusted to this check only once they are 3 seconds old, so a file rewritten within the clock's resolution is read again ("racily clean", as in git). A file that is skipped is never used, so it cannot change local notes. At least once a day, and whenever the sync folder changes, every file is read and authenticated again, so a file damaged or replaced in a way that kept its size and time is still reported. Bundle sync does not use or change this record.
+
+## Attachment parts
+
+Parts (format v2) are handled apart from the clock-based merge, because they never change: a part this device already has is never read from the folder; a new one is recognised by its type byte and read (and authenticated) only if an attachment that this sync reads names it. Parts are copied before the attachments that name them, on both sides, so an attachment never points at a part that is not there yet. When an attachment is removed, its tombstone keeps the part ids and every device removes those parts locally and from the folder. Parts that no attachment names any more are removed locally, and from the folder only when every file there could be read and the part is at least an hour old (a device writes the parts just before the attachment). A tampered part is reported and never copied.
 
 ## Phases (the app stays usable during a sync)
 

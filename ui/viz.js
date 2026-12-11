@@ -29,7 +29,7 @@
   const fmt = (n) => (Math.abs(n) >= 1000 || Number.isInteger(n) ? String(Math.round(n * 100) / 100) : String(Math.round(n * 1000) / 1000));
   function compact(n) {           // axis labels: 1200 -> 1.2k
     const a = Math.abs(n);
-    for (const [d, u] of [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'k']]) if (a >= d) return String(Math.round(n / d * 10) / 10) + u;
+    for (const [d, u] of /** @type {[number, string][]} */ ([[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'k']])) if (a >= d) return String(Math.round(n / d * 10) / 10) + u;
     return fmt(n);
   }
   const clip = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
@@ -346,6 +346,7 @@
     const defs = s('defs'), mk = s('marker', { id: 'va' + id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 10, markerHeight: 10, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' });
     mk.append(s('path', { d: 'M0 0 L10 5 L0 10 z', class: 'viz-arrow' })); defs.append(mk); svg.append(defs);
     const cx = (n) => n.x + n.w / 2, cy = (n) => n.y + n.h / 2;
+    /** @type {[string, number, number][]} */
     const labels = [];
     for (const e of g.edges) {
       const a = e.a, b = e.b;

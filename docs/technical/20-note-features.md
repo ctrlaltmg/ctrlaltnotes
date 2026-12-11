@@ -35,7 +35,7 @@ task lists, multi-line items; tables with alignment; block quotes (8 levels) and
 `QUESTION`, `DANGER`, `BUG`, `EXAMPLE`, `QUOTE`); fenced (three backticks or `~~~`) and indented
 code; horizontal rules; footnotes (`[^id]` and `[^id]: text`, at most 200). Raw HTML is shown as
 text, and only images stored in the note are loaded. Footnote numbers scroll to the footnote
-instead of changing the page address, which carries the web version's session.
+instead of changing the page address, which carries the test host's session.
 `tests/md_features.py` checks every construct and `tests/md_robustness.py` the time limits.
 
 ## Charts

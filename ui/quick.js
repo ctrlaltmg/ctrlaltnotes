@@ -22,12 +22,12 @@
 
   async function getSecret(info) {
     if (info.rp_id !== location.hostname) throw new Error('This unlock method was set up in a different app/address.');
-    let cred;
+    let cred = /** @type {PublicKeyCredential | null} */ (null);
     try {
-      cred = await navigator.credentials.get({ publicKey: {
+      cred = /** @type {PublicKeyCredential | null} */ (await navigator.credentials.get({ publicKey: {
         challenge: rand(32), rpId: info.rp_id, timeout: 60000, userVerification: 'required',
         allowCredentials: [{ type: 'public-key', id: dec(info.cred_id) }],
-        extensions: { prf: { eval: { first: dec(info.salt) } } } } });
+        extensions: { prf: { eval: { first: dec(info.salt) } } } } }));
     } catch (e) { throw new Error(explain(e)); }
     const ext = cred && cred.getClientExtensionResults();
     const first = ext && ext.prf && ext.prf.results && ext.prf.results.first;
@@ -38,15 +38,15 @@
   /* Create a credential and derive its secret. Returns what the backend needs. */
   async function enroll() {
     const salt = rand(32);
-    let cred;
+    let cred = /** @type {PublicKeyCredential | null} */ (null);
     try {
-      cred = await navigator.credentials.create({ publicKey: {
+      cred = /** @type {PublicKeyCredential | null} */ (await navigator.credentials.create({ publicKey: {
         rp: { id: location.hostname, name: 'CtrlAltNotes' },
         user: { id: rand(16), name: 'ctrlaltnotes', displayName: 'CtrlAltNotes' },
         challenge: rand(32), timeout: 60000, attestation: 'none',
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
         authenticatorSelection: { userVerification: 'required', residentKey: 'discouraged' },
-        extensions: { prf: { eval: { first: salt } } } } });
+        extensions: { prf: { eval: { first: salt } } } } }));
     } catch (e) { throw new Error(explain(e)); }
     const ext = cred.getClientExtensionResults();
     if (!ext.prf || !ext.prf.enabled) throw new Error('This authenticator or browser does not support the PRF extension needed for unlocking.');

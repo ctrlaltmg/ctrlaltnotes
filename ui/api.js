@@ -2,7 +2,7 @@
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* Transport abstraction. The UI is identical in both hosts:
  *   - Native desktop app (Tauri):  invoke('rpc', {cmd, args})  -> Rust Service::dispatch
- *   - Web version:                  POST /api/<cmd> (Bearer launch token) -> Rust Service::dispatch
+ *   - Test host (test suites only): POST /api/<cmd> (Bearer launch token) -> Rust Service::dispatch
  * Neither transport can carry a file-system path: the host opens native dialogs itself. */
 (function (root) {
   'use strict';
@@ -14,7 +14,7 @@
   }
 
   function fail(wire, status) {
-    const e = new Error(String(wire));
+    const e = /** @type {ApiError} */ (new Error(String(wire)));
     e.code = 'error'; e.retry = 0;
     if (wire === 'locked') e.code = 'locked';
     else if (wire === 'cancelled') e.code = 'cancelled';
@@ -39,5 +39,15 @@
     if (!r.ok) throw fail(data.error || 'error', r.status);
     return data;
   }
-  root.CAN = { call, native: !!tauri };
+  /* Events pushed by the backend (`locked`, `background`, `foreground`), app only: a channel
+   * passed to the app's own `events` command. The test host has none and the UI polls. */
+  function onEvent(fn) {
+    const Channel = root.__TAURI__ && root.__TAURI__.core && root.__TAURI__.core.Channel;
+    if (!tauri || typeof Channel !== 'function') return false;  // no events: the UI polls
+    const ch = new Channel();
+    ch.onmessage = (m) => { if (m && typeof m.event === 'string') fn(m.event, m.data || {}); };
+    tauri('events', { onEvent: ch }).catch(() => {});
+    return true;
+  }
+  root.CAN = { call, native: !!tauri, onEvent };
 })(window);

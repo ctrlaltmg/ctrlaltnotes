@@ -14,8 +14,8 @@ through the same checks, and changes to cryptography get extra review.
 ```
 crates/core/      cryptography, vault format, sync, ZIP export (no UI, no OS APIs)
 crates/service/   the command dispatcher every host calls (one API for all apps)
-crates/server/    web host: hardened localhost HTTP server (binary ctrlaltnotes-web)
-app/              Tauri 2 app: macOS, Windows, Linux (iOS and Android planned)
+crates/test-host/ localhost HTTP host the browser test suites drive (never released)
+app/              Tauri 2 app: macOS, Windows, Linux, iOS and Android
 ui/               the single front end (HTML/CSS/JS, no framework, no build step)
 docs/technical/   technical documentation, published at ctrlaltnotes.com/docs
 docs/             security design, architecture and pentest notes, README media
@@ -35,7 +35,6 @@ cargo install cargo-audit cargo-deny --locked
 brew install gitleaks            # or see https://github.com/gitleaks/gitleaks
 git clone https://github.com/ctrlaltmg/ctrlaltnotes.git && cd ctrlaltnotes
 cargo test                       # backend tests
-cargo run -p ctrlaltnotes-server # web version
 cargo install tauri-cli --version "^2" --locked
 cargo tauri dev                  # desktop app
 ```

@@ -7,7 +7,19 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 const LIB: &str = include_str!("../src/lib.rs");
-const APP_JS: &str = include_str!("../../../ui/app.js");
+/// The interface's modules (every one that calls the service).
+const UI_MODULES: &[&str] = &[
+    include_str!("../../../ui/core.js"),
+    include_str!("../../../ui/passwords.js"),
+    include_str!("../../../ui/screens.js"),
+    include_str!("../../../ui/sidebar.js"),
+    include_str!("../../../ui/menus.js"),
+    include_str!("../../../ui/settings.js"),
+    include_str!("../../../ui/editor.js"),
+    include_str!("../../../ui/attachments.js"),
+    include_str!("../../../ui/extras.js"),
+    include_str!("../../../ui/main.js"),
+];
 const IMPORT_JS: &str = include_str!("../../../ui/import.js");
 const API_DOC: &str = include_str!("../../../docs/technical/08-api-reference.md");
 
@@ -99,7 +111,13 @@ fn top_level_commas(s: &str) -> Vec<&str> {
 #[test]
 fn every_call_in_the_interface_matches_the_contract() {
     let mut calls = 0;
-    for (src, f) in [(APP_JS, "A('"), (APP_JS, "api('"), (IMPORT_JS, "call('")] {
+    let mut sources: Vec<(&str, &str)> = Vec::new();
+    for m in UI_MODULES {
+        sources.push((m, "A('"));
+        sources.push((m, "api('"));
+    }
+    sources.push((IMPORT_JS, "call('"));
+    for (src, f) in sources {
         for (i, _) in src.match_indices(f) {
             let rest = &src[i + f.len()..];
             let name = &rest[..rest.find('\'').unwrap()];
