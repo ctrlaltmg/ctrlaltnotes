@@ -346,5 +346,19 @@ export default {
  "“{name}” is larger than 4 MB.": "«{name}» tem mais de 4 MB.",
  "• List": "• Lista",
  "‹ All notes": "‹ Todas as notas",
- "☑ Task": "☑ Tarefa"
+ "☑ Task": "☑ Tarefa",
+ "Existing file…": "Ficheiro existente…",
+ "Fingerprint": "Impressão digital",
+ "New sync file…": "Novo ficheiro de sincronização…",
+ "Unlock with your fingerprint or face instead of typing the password.": "Desbloqueie com a impressão digital ou o rosto em vez de escrever a palavra-passe.",
+ "Choose where to keep an encrypted sync file, for example Google Drive or iCloud Drive. Your computers can then use the same file. You can change this later in Settings.": "Escolha onde guardar um ficheiro de sincronização encriptado, por exemplo no Google Drive ou no iCloud Drive. Os seus computadores podem depois usar o mesmo ficheiro. Pode alterar isto mais tarde nas Definições.",
+ "Enter the vault password, then choose your vault's sync file (.canb) in Google Drive, iCloud Drive or another cloud app. On a computer, set it in Settings → Sync → File…": "Introduza a palavra-passe do cofre e escolha o ficheiro de sincronização (.canb) no Google Drive, no iCloud Drive ou noutra app na nuvem. Num computador, defina-o em Definições → Sincronizar → Ficheiro…",
+ "Choose your language": "Escolha o seu idioma",
+ "You can change it later in Settings.": "Pode alterá-lo mais tarde nas Definições.",
+ "Next time, open your notes with your fingerprint or face instead of typing the password. Your password and recovery key keep working.": "Da próxima vez, abra as suas notas com a impressão digital ou o rosto em vez de escrever a palavra-passe. A palavra-passe e a chave de recuperação continuam a funcionar.",
+ "Not now": "Agora não",
+ "Turn on": "Ativar",
+ "Unlock with your fingerprint or face?": "Desbloquear com a impressão digital ou o rosto?",
+ "Unlock with {name}": "Desbloquear com {name}",
+ "Unlock with fingerprint": "Desbloquear com impressão digital"
 };

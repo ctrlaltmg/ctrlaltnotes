@@ -54,7 +54,7 @@ export async function doSync(silent) {
     // shown even for automatic syncs: older copies should never appear on their own
     if (r.trashed_missing) showToast(h('div', { class: 'toast', role: 'alert' }, tr('This device had not synced for more than 180 days. {n} item(s) deleted elsewhere in the meantime were moved to the trash here instead of coming back. Restore them from the trash if you still need them.', { n: r.trashed_missing })), 12000);
     if (r.rolled_back) showToast(h('div', { class: 'toast', role: 'alert' }, r.rolled_back === 1 ? tr('The sync folder had an older copy of 1 item than this device. The newer copy was kept. If you did not restore a backup, check who can change that folder.') : tr('The sync folder had older copies of {n} items than this device. The newer copies were kept. If you did not restore a backup, check who can change that folder.', { n: r.rolled_back })), 12000);
-  } catch (e) { if (e.code !== 'locked') { setStatus(tr('Sync failed')); if (!silent) toast(e.message); } }
+  } catch (e) { if (e.code !== 'locked') { setStatus(tr('Sync failed'), false, e.message); if (!silent) toast(e.message); } }
   finally { S.syncing = false; }
 }
 export function startAutoSync() {

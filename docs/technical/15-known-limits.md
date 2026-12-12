@@ -50,7 +50,7 @@ order: 15
 * **Security-key unlock in the Mac app window** may be refused by Apple's WebKit for unsigned apps; the password and recovery key always work. Signing the Mac app (see [Building](11-building.md#signed-releases-no-security-warning-on-install)) is expected to fix this.
 * **Windows and Linux** desktop builds are produced by CI but have had less day-to-day use than the macOS app.
 * **Phones (iOS and Android)** are debug builds from CI, not yet signed or in a store. On phones:
-  * **no sync yet** (a phone app cannot share a folder with a cloud app; it needs a WebDAV/S3 backend or the iCloud and Android document APIs);
+  * **sync on phones uses a single sync file** (`.canb`, picked with the system's file picker, for example in Google Drive or iCloud Drive), not a folder: computers that share with the phone use Settings → Sync → File…. Each sync copies the whole file in and, if it changed, out again, so a large vault uses more data than on a computer;
   * **no export, attachment saving or opening another vault folder** (these need file pickers that give paths);
   * **the app-switcher cover on iOS** is drawn by the page and may not be in place before iOS takes its snapshot; Android blocks the snapshot itself (`FLAG_SECURE`);
-  * **no face or fingerprint unlock** yet (planned: a quick-unlock slot kept in the Secure Enclave / Android Keystore).
+  * **Face ID / Touch ID on iPhone** were tested in the iOS Simulator only, not yet on a device; the item is protected by the Keychain, not (yet) by a Secure Enclave key.

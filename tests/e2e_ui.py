@@ -56,9 +56,23 @@ try:
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(url)
 
-        # ---------------------------------------------------------------- first run + password policy
+        # ---------------------------------------------------------------- first run: language, then the vault
+        expect(page.get_by_role("heading", name="Choose your language")).to_be_visible()
+        check("first run starts with the language")
+        langs = page.locator(".lock .langs [role=radio]")
+        check("every language is offered, plus the system one", langs.count() == 6)
+        check("system language is chosen by default", page.locator(".lock .lang.on").count() == 1 and langs.first.get_attribute("aria-checked") == "true")
+        page.get_by_role("radio", name="Português", exact=True).click()
+        expect(page.get_by_role("heading", name="Escolha o seu idioma")).to_be_visible()
+        check("choosing a language applies it at once")
+        check("the language choice is saved", page.evaluate("window.CAN.call('status').then(s=>s.language)") == "pt")
+        langs.first.click()                                       # back to System (English here)
+        expect(page.get_by_role("heading", name="Choose your language")).to_be_visible()
+        check("System can be chosen again", page.evaluate("window.CAN.call('status').then(s=>s.language)") == "system")
+        page.get_by_role("button", name="Continue").click()
         expect(page.get_by_role("heading", name="Create your vault")).to_be_visible()
-        check("first run shows create-vault screen")
+        check("then the create-vault screen")
+        check("no biometric offer where the device has none", page.evaluate("window.CAN.call('status').then(s=>!s.device_quick)"))
         expect(page.locator(".lock .logo img.logo-l, .lock .logo img.logo-d").first).to_be_attached()
         check("large CtrlAltNotes logo (icon + name) on the lock screen", page.locator(".lock .logo").count() == 1)
         check("page title is CtrlAltNotes", page.title() == "CtrlAltNotes")
@@ -277,6 +291,7 @@ try:
         page.get_by_role("button", name="Lock", exact=True).click()
         expect(page.get_by_role("button", name="Unlock", exact=True)).to_be_visible()
         check("lock screen shown")
+        check("no language choice on the unlock screen", page.locator(".langs, .lang").count() == 0)
         check("no note text left in the DOM after lock", "select me" not in page.content() and "Plan" not in page.content())
         page.get_by_label("Password").fill("definitely wrong password")
         page.get_by_role("button", name="Unlock", exact=True).click()
@@ -764,6 +779,19 @@ try:
         cdp.send("Emulation.clearDeviceMetricsOverride")
         ph.set_viewport_size({"width": 344, "height": 882})
         check("fold, closed again: back to the phone layout", menu_btn.is_visible() and wide() <= 344)
+        ph.get_by_role("button", name="Settings", exact=True).click()
+        sheet = ph.get_by_role("dialog", name="Settings")
+        expect(sheet).to_be_visible(); ph.wait_for_timeout(700)    # let the sheet finish rising
+        bx, vp = sheet.bounding_box(), ph.viewport_size
+        check("phone: a dialog is a sheet along the bottom edge, full width",
+              abs(bx["y"] + bx["height"] - vp["height"]) <= 1 and bx["width"] >= vp["width"] - 1)
+        check("phone: the sheet rises with a spring curve",
+              "can-sheet" in sheet.evaluate("e => getComputedStyle(e).animationName") and "cubic-bezier" in sheet.evaluate("e => getComputedStyle(e).animationTimingFunction"))
+        ph.emulate_media(reduced_motion="reduce")
+        check("reduced motion: animations are effectively off",
+              float(sheet.evaluate("e => getComputedStyle(e).animationDuration").rstrip("s")) < 0.001)
+        ph.emulate_media(reduced_motion="no-preference")
+        sheet.get_by_role("button", name="Close").click()
         check("phone: no script errors: %r" % errors4, not errors4)
 
         # ================================================================ languages

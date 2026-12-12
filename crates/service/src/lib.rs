@@ -497,6 +497,25 @@ impl Service {
         self.emit("foreground", Value::Object(Map::new()));
     }
 
+    /// Phones: the app keeps its private copy of the sync file inside its own container, whose
+    /// absolute path can change when the app is reinstalled or updated (iOS does this). Points
+    /// a bundle target at the copy's current path; a folder target, or none, is left alone.
+    /// Called by the app shell only, never from the page.
+    pub fn repoint_bundle(&self, path: &Path) -> Result<(), ApiError> {
+        let mut guard = self.lock_inner();
+        let g: &mut Inner = &mut guard;
+        match &g.sync {
+            Some(t) if t.kind == SyncKind::Bundle && t.path != path => {
+                let t = SyncTarget {
+                    kind: SyncKind::Bundle,
+                    path: path.to_path_buf(),
+                };
+                self.persist_sync(g, Some(t))
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn can_pick_paths(&self) -> bool {
         self.cfg.can_pick_paths
     }
@@ -1281,6 +1300,10 @@ impl Service {
                 r?;
                 Self::vault_mut(g)?.quick_enroll(&secret, &meta)?;
                 Ok(ok())
+            }
+            // handled by the phone app shell before they get here (see app/src/android.rs)
+            "quick_enroll_device" | "unlock_quick_device" => {
+                Err(ApiError::Bad("not available here".to_string()))
             }
             "quick_remove" => {
                 Self::vault_mut(g)?.quick_remove()?;

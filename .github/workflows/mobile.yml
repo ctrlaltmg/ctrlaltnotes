@@ -87,6 +87,10 @@ jobs:
         run: cargo tauri ios build --debug --target aarch64-sim
       - name: Rust library for iPhones compiles
         working-directory: app
+        # the app's minimum (tauri.ios.conf.json); without it the plugin's Swift is compiled
+        # for the toolchain's default, older iOS. `cargo tauri ios` sets this itself.
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"
         run: cargo build --lib --locked --target aarch64-apple-ios
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

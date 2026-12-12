@@ -1,0 +1,19 @@
+[package]
+name = "tauri-plugin-can-files"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "CtrlAltNotes on Android: pick the sync file with the system picker, keep access to it, and copy it to and from a private local copy"
+license = "AGPL-3.0-only"
+publish = false
+links = "tauri-plugin-can-files"
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }

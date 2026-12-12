@@ -14,4 +14,22 @@ case "$platform" in
   *) echo "unknown platform: $platform" >&2; exit 2 ;;
 esac
 cargo tauri "$platform" init --ci
+# The generator fills the project with Tauri's own logo. Put the app's icon in its place: on
+# Android an adaptive icon (the page on the brand green, so any launcher shape looks right).
+icons="$(mktemp -d)"
+trap 'rm -rf "${icons:?}"' EXIT
+cargo tauri icon icons/mobile-icons.json --output "$icons" > /dev/null
+case "$platform" in
+  android)
+    res=gen/android/app/src/main/res
+    cp -R "$icons"/android/. "$res"/
+    test -f "$res/mipmap-anydpi-v26/ic_launcher.xml"
+    grep -q '#2F5D50' "$res/values/ic_launcher_background.xml"
+    ;;
+  ios)
+    set=gen/apple/Assets.xcassets/AppIcon.appiconset
+    test -d "$set"
+    cp "$icons"/ios/*.png "$set"/
+    ;;
+esac
 python3 ../scripts/mobile-harden.py "$platform" gen

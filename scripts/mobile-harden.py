@@ -111,7 +111,21 @@ def ios(gen):
     for o in ["Portrait", "PortraitUpsideDown", "LandscapeLeft", "LandscapeRight"]:
         if f"UIInterfaceOrientation{o}</string>" not in pl:
             fail(f"orientation {o} is missing")
-    print("ios: resizable, every orientation (the window cover is done by the app)")
+    # Face ID needs a stated reason, or iOS ends the app when it asks
+    reason = "CtrlAltNotes uses Face ID to unlock your notes instead of typing the password."
+    if "NSFaceIDUsageDescription" not in pl:
+        pl = pl.replace("</dict>\n</plist>", f"\t<key>NSFaceIDUsageDescription</key>\n\t<string>{reason}</string>\n</dict>\n</plist>", 1)
+        plists[0].write_text(pl)
+    yml = gen / "apple" / "project.yml"
+    y = yml.read_text()
+    if "NSFaceIDUsageDescription" not in y:
+        y, n = re.subn(r"(\n(\s+)LSRequiresIPhoneOS: true\n)", lambda m: f"{m.group(1)}{m.group(2)}NSFaceIDUsageDescription: \"{reason}\"\n", y, count=1)
+        if n != 1:
+            fail("could not add the Face ID reason to project.yml")
+        yml.write_text(y)
+    if "NSFaceIDUsageDescription" not in plists[0].read_text():
+        fail("the Face ID reason is missing")
+    print("ios: resizable, every orientation (the window cover is done by the app), Face ID reason")
 
 
 if __name__ == "__main__":

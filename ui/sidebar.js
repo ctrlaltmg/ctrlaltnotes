@@ -108,7 +108,8 @@ export function draw() {
     if (e.defaultPrevented || e.target.closest('input,.row,button,.resizer')) return;
     e.preventDefault(); newMenu(e.clientX, e.clientY);
   });
-  const status = h('span', { id: 'status' }, '');
+  // tapping a failure shows why (phones have no hover for the title)
+  const status = h('span', { id: 'status', onclick: () => { if (status.title) toast(status.title); } }, '');
   const top = h('div', { class: 'top' },
     h('button', { class: 'menu-btn', 'aria-label': tr('Toggle navigation'), 'aria-expanded': S.nav ? 'true' : 'false', onclick: (e) => setNav(!S.nav, /** @type {Element} */ (e.currentTarget)) }, tr('Menu')),
     status, h('span', { class: 'grow' }),

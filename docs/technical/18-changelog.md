@@ -5,10 +5,19 @@ order: 18
 ---
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.5 (2026-12-12)
 
 * CI: the Android builds retry when Maven Central rate-limits GitHub's runners (HTTP 429), which failed the first 0.1.0-alpha.4 Android build before it compiled anything. Dependabot no longer proposes pyee majors (Playwright's dependency; 14+ needs Python 3.12).
 * Release: the Android signature check uses the tested build-tools 36.0.0 with Java 21, not the newest on the runner image. It failed with no message when the image added 37.0.0. The check now shows apksigner's output and says what went wrong.
+* Android: **fingerprint or face unlock** (Settings → Security). The quick-unlock secret is kept encrypted by the Android Keystore under a key that needs a strong fingerprint or face every time and is wiped if one is added to the phone; the phone's PIN is not accepted instead. The password and recovery key still work.
+* Android: **open and sync a vault from a sync file** (`.canb`) chosen with Android's picker, for example in Google Drive: "I already have a vault in my cloud storage" on the first screen, and Settings → Sync on the phone. Computers that share with the phone use Settings → Sync → File…. Uses the app's own small Android plugin; the page never sees the file's link.
+* **iPhone and iPad: the same as Android.** Open and sync a vault from a sync file chosen in the Files picker (iCloud Drive, Google Drive, On My iPhone…), and **Face ID or Touch ID unlock**, with the secret in the iOS Keychain released only by the current face or finger (no passcode instead). Tested in the iOS Simulator.
+* **First run on every platform:** choose the language first (it applies at once; Settings can change it later, and the unlock screen never shows it), then create the vault or open an existing one; on phones, then turn on fingerprint or face unlock for that vault, then choose a sync file if there is none.
+* **Motion in the manner of Apple's apps:** screens rise into place, dialogs pop in, and on phones dialogs are sheets from the bottom with full-width buttons; toasts move to the top there. Everything follows the system's "reduce motion" setting.
+* Phones: the biometric prompt and its button use the phone's own name (Face ID, Touch ID, fingerprint) and the app's language; a dialog with "Not now" or "Skip" no longer also shows "Cancel"; tapping "Sync failed" shows why.
+* Phones: the app's arguments are checked against the command contract before any system prompt or file picker opens.
+* Dependencies: Playwright 1.65.3 and greenlet 3.5.6 for the browser tests, TypeScript 7.0.2 for the UI type check, the SignPath signing action 3.2 (same inputs), and the Rust crates at their newest compatible versions.
+* Android: the app shows its own icon (the page on the brand green, as an adaptive icon for every launcher shape) instead of Tauri's logo, which 0.1.0-alpha.4 shipped by mistake. The iOS project gets the app icon too.
 
 ## 0.1.0-alpha.4 (2026-12-11)
 

@@ -22,7 +22,7 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 
 <p align="center"><img src="docs/media/live-preview.gif" alt="Writing a note with the side-by-side live preview" width="760"></p>
 
-> **Alpha (0.1.0-alpha.4).** Good for trying out, not yet for notes you cannot afford to lose; keep a copy of anything important. Not independently audited yet; see [Security](#security).
+> **Alpha (0.1.0-alpha.5).** Good for trying out, not yet for notes you cannot afford to lose; keep a copy of anything important. Not independently audited yet; see [Security](#security).
 
 ## Why CtrlAltNotes
 

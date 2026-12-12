@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/service", "crates/test-host", "app"]
+members = ["crates/core", "crates/service", "crates/test-host", "app", "app/plugins/files"]
 # Plain `cargo test` / `cargo build` skip the desktop shell; build it with `cargo tauri build`.
 default-members = ["crates/core", "crates/service", "crates/test-host"]
 

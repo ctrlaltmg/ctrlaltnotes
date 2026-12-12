@@ -14,7 +14,10 @@ export async function openNote(id) {
   S.sel = id; S.note = await A('get_note', { id }); S.preview = false; setNav(false);
   renderDoc(); renderTree();
 }
-export function setStatus(t, ok) { const s = document.getElementById('status'); if (s) { s.textContent = t; s.className = ok ? 'ok' : ''; } }
+export function setStatus(t, ok, why) {
+  const s = document.getElementById('status'); if (!s) return;
+  s.textContent = t; s.className = ok ? 'ok' : ''; s.title = why || '';
+}
 
 /* Toolbar actions edit the Markdown source in the textarea (works on the selection). */
 export function edit(ta, fn) {

@@ -26,7 +26,8 @@ export function dialog(title, fields, okLabel, extra, altButtons) {
     const form = h('form', { class: 'dlg', role: 'dialog', 'aria-label': title },
       h('h2', {}, title), extra || null,
       ...fields.map((f) => { inputs[f.name] = h('input', { type: f.type || 'text', value: f.value || '', 'aria-label': f.label, placeholder: f.label, autocomplete: f.type === 'password' ? 'off' : 'on' }); return inputs[f.name]; }),
-      h('div', { class: 'btns' }, h('button', { type: 'button', onclick: () => done(null) }, tr('Cancel')),
+      // a button that answers null ("Not now", "Skip") already dismisses, so no second Cancel
+      h('div', { class: 'btns' }, (altButtons || []).some(([, v]) => v === null) ? null : h('button', { type: 'button', onclick: () => done(null) }, tr('Cancel')),
         ...(altButtons || []).map(([l, v]) => h('button', { type: 'button', onclick: () => { const o = {}; for (const k in inputs) o[k] = inputs[k].value; o.alt = v; done(v === null ? null : o); } }, l)),
         h('button', { type: 'submit', class: 'primary' }, okLabel || 'OK')));
     const ov = h('div', { class: 'ov' }, form);
