@@ -5,6 +5,12 @@ order: 18
 ---
 # Changelog
 
+## Unreleased
+
+* CI: CodeQL runs from a workflow in the repository instead of GitHub's default setup, which could not build the phone plugin and so scanned none of its Kotlin or Swift. Both are now scanned while a real Android or iPhone build runs; the other languages are scanned as before.
+* CI: the phone builds on main keep Gradle's downloaded dependencies, and the release and CodeQL jobs only read them (never anything a pull request wrote). This avoids Maven Central's rate limit (HTTP 429), which failed the first 0.1.0-alpha.5 Android build three times.
+* Docs: known limits say what is true since 0.1.0-alpha.5: the Android app is signed in every release but not in Google Play; the iPhone app is not distributed yet.
+
 ## 0.1.0-alpha.5 (2026-12-12)
 
 * CI: the Android builds retry when Maven Central rate-limits GitHub's runners (HTTP 429), which failed the first 0.1.0-alpha.4 Android build before it compiled anything. Dependabot no longer proposes pyee majors (Playwright's dependency; 14+ needs Python 3.12).

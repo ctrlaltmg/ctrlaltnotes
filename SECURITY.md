@@ -65,7 +65,7 @@ the merge (required status checks on `main`):
   allowed (`deny.toml`, `[sources]`); a new dependency must be justified in its pull request.
 * **Licenses** (`cargo deny`): a dependency whose license is not on the allow list in `deny.toml`
   fails the build.
-* **Code weaknesses**: `clippy` with warnings as errors, and CodeQL on every pull request.
+* **Code weaknesses**: `clippy` with warnings as errors, and CodeQL on every pull request and weekly (`.github/workflows/codeql.yml`), for Rust, JavaScript/TypeScript, Python, the workflows, and the phone plugin's Kotlin and Swift, which are scanned while they are built.
 
 Thresholds for fixing what they find:
 

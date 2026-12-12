@@ -43,6 +43,16 @@ jobs:
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           scripts/mobile-project.sh android
+      # Gradle's downloaded dependencies, so a build rarely has to ask Maven Central (which
+      # rate-limits GitHub's runners). Saved only from main (below); the release job reads them too.
+      - id: gradle-deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-deps-v1-${{ hashFiles('app/gen/android/**/*.gradle.kts', 'app/gen/android/gradle/wrapper/gradle-wrapper.properties', 'Cargo.lock') }}
+          restore-keys: gradle-deps-v1-
       - name: Build (debug, arm64 and x86_64 emulators)
         working-directory: app
         run: |
@@ -55,6 +65,19 @@ jobs:
             [ "$attempt" = 3 ] || { echo "build attempt $attempt failed; retrying in $((attempt * 60)) s"; sleep $((attempt * 60)); }
           done
           exit 1
+      - name: Prepare the Gradle download cache
+        if: github.ref == 'refs/heads/main' && steps.gradle-deps.outputs.cache-hit != 'true'
+        run: |
+          (cd app/gen/android && ./gradlew --stop) || true
+          find ~/.gradle/caches/modules-2 -name '*.lock' -delete 2>/dev/null || true
+          rm -f ~/.gradle/caches/modules-2/gc.properties
+      - if: github.ref == 'refs/heads/main' && steps.gradle-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-deps.outputs.cache-primary-key }}  # the key from before the build, which edits .gradle.kts files
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ctrlaltnotes-android-debug

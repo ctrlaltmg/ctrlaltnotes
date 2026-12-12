@@ -228,6 +228,15 @@ jobs:
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           scripts/mobile-project.sh android
+      # Gradle's downloaded dependencies, read-only: written only by the phone CI on main (mobile.yml),
+      # never by a pull request, so a release rarely has to ask Maven Central (rate-limited).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-deps-v1-${{ hashFiles('app/gen/android/**/*.gradle.kts', 'app/gen/android/gradle/wrapper/gradle-wrapper.properties', 'Cargo.lock') }}
+          restore-keys: gradle-deps-v1-
       - name: Build and sign (phones and Chromebooks)
         working-directory: app
         env:
