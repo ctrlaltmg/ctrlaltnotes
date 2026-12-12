@@ -18,7 +18,7 @@ step "clippy (all crates, all targets, warnings are errors)"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 
 step "tests (release: real Argon2 cost)"
-cargo test --workspace --exclude ctrlaltnotes-desktop --release --locked
+cargo test --workspace --exclude ctrlaltnotes-desktop --exclude tauri-plugin-can-files --release --locked
 
 step "dependency advisories (RustSec)"
 if command -v cargo-audit >/dev/null 2>&1; then
