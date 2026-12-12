@@ -1,0 +1,103 @@
+# Code scanning with CodeQL, for every language in the repository. This replaces GitHub's
+# "default setup", which cannot build the phone plugin: its Kotlin (Android) and Swift (iOS) code
+# is only compiled inside a Tauri build, so default setup failed on it and scanned nothing.
+# Here those two are scanned while the real build runs; the rest need no build.
+# Same hardening as ci.yml: actions pinned to a commit, read-only token except for uploading
+# results, no kept credentials, the exact Rust from rust-toolchain.toml and a pinned Tauri CLI.
+# No build caches: CodeQL only sees code that is actually compiled in the job.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"   # weekly, for queries added since the last push
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  TAURI_CLI: 2.12.4
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+      security-events: write   # upload the results to code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: actions, build-mode: none, os: ubuntu-24.04 }
+          - { language: javascript-typescript, build-mode: none, os: ubuntu-24.04 }
+          - { language: python, build-mode: none, os: ubuntu-24.04 }
+          - { language: rust, build-mode: none, os: ubuntu-24.04 }
+          - { language: java-kotlin, build-mode: manual, os: ubuntu-24.04 }
+          - { language: swift, build-mode: manual, os: macos-15 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain and iPhone target
+        if: matrix.language == 'swift'
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios
+      - name: Rust toolchain, Android target, Tauri CLI and the Android project
+        if: matrix.language == 'java-kotlin'
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+          cargo install tauri-cli --version "$TAURI_CLI" --locked
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          scripts/mobile-project.sh android
+      # Read-only, as in the release: written only by the phone CI on main (mobile.yml)
+      - if: matrix.language == 'java-kotlin'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-deps-v1-${{ hashFiles('app/gen/android/**/*.gradle.kts', 'app/gen/android/gradle/wrapper/gradle-wrapper.properties', 'Cargo.lock') }}
+          restore-keys: gradle-deps-v1-
+
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build the Android app (Kotlin, traced by CodeQL)
+        if: matrix.language == 'java-kotlin'
+        working-directory: app
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          # one Gradle process and the Kotlin compiler in it, so CodeQL sees every compilation;
+          # retries as in mobile.yml (Maven Central rate-limits GitHub's runners)
+          export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dkotlin.compiler.execution.strategy=in-process -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=2000"
+          for attempt in 1 2 3; do
+            cargo tauri android build --debug --apk --target aarch64 && exit 0
+            [ "$attempt" = 3 ] || { echo "build attempt $attempt failed; retrying in $((attempt * 60)) s"; sleep $((attempt * 60)); }
+          done
+          exit 1
+      - name: Build the iPhone library (Swift, traced by CodeQL)
+        if: matrix.language == 'swift'
+        working-directory: app
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"   # the app's minimum (tauri.ios.conf.json)
+        run: cargo build --lib --locked --target aarch64-apple-ios
+
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:${{ matrix.language }}"
