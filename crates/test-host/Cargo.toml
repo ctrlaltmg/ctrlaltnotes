@@ -1,6 +1,6 @@
 [package]
 name = "ctrlaltnotes-test-host"
-version = "0.1.0-alpha.4"
+version = "0.1.0-alpha.5"
 edition = "2021"
 rust-version = "1.80"
 description = "Test host: serves the UI and the backend over localhost HTTP so the browser test suites can drive them. Never released (std only, no async runtime)"

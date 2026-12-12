@@ -268,3 +268,39 @@ html.covered body { background: var(--bg); }
   .shell{grid-template-columns:env(viewport-segment-width 0 0) 1fr;column-gap:calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0))}
   .resizer,#side-toggle{display:none}
 }
+
+/* First-run language list */
+.lock .langs{display:grid;gap:6px}
+.lock .lang{display:flex;justify-content:space-between;align-items:center;padding:.65rem .8rem;border:1px solid var(--line);border-radius:10px;background:var(--panel);text-align:left}
+.lock .lang.on{border-color:var(--fg)}
+.lock .lang.on::after{content:"✓";font-weight:600}
+
+/* Motion, in the manner of Apple's apps: short, eased like a spring (fast start, soft stop), never
+   in the way. Screens rise into place, dialogs pop in, and on phones dialogs come up from the
+   bottom as sheets. All of it is off when the system asks for reduced motion. */
+:root{--spring:cubic-bezier(.32,.72,0,1);--pop:cubic-bezier(.34,1.3,.64,1)}
+@keyframes can-fade{from{opacity:0}to{opacity:1}}
+@keyframes can-rise{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes can-pop{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+@keyframes can-sheet{from{transform:translateY(100%)}to{transform:none}}
+@keyframes can-toast{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:none}}
+.lock>*{animation:can-rise .45s var(--spring) both}
+.ov{animation:can-fade .22s ease-out both}
+.ov .dlg{animation:can-pop .36s var(--pop) both}
+.toast{animation:can-toast .32s var(--spring) both}
+.menu{animation:can-pop .2s var(--spring) both;transform-origin:top left}
+button{transition:transform .12s var(--spring),opacity .12s,background-color .15s}
+button:active:not(:disabled){transform:scale(.97)}
+@media (max-width:720px){
+  aside{transition:transform .38s var(--spring)}
+  .ov{place-items:end center;padding:0}
+  .ov .dlg,.ov .dlg.wide{width:100%;max-width:none;max-height:92vh;border-radius:16px 16px 0 0;border-bottom:0;padding-bottom:max(16px,env(safe-area-inset-bottom));animation:can-sheet .45s var(--spring) both}
+  .ov .dlg:not(.wide) .btns{flex-direction:column-reverse;align-items:stretch}
+  .ov .dlg:not(.wide) .btns button{min-height:44px}
+  .toasts{top:calc(12px + env(safe-area-inset-top));bottom:auto}
+  .toast{animation-name:can-drop}
+}
+@keyframes can-drop{from{opacity:0;transform:translateY(-12px) scale(.96)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}

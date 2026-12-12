@@ -9,7 +9,7 @@ export const api = window.CAN.call;
 export const $app = document.getElementById('app');
 export const MIN_PW = 15;
 export const S = { tree: null, sel: null, note: null, open: new Set(), preview: false, q: '', nav: false,
-            sync: null, syncLabel: '', canPick: false, mobile: false, idle: 300, quick: false, theme: 'dark', vaultCustom: false, vaultLabel: '',
+            sync: null, syncLabel: '', canPick: false, canPickFile: false, deviceQuick: false, deviceQuickKind: '', mobile: false, idle: 300, quick: false, theme: 'dark', vaultCustom: false, vaultLabel: '',
             set: { auto_sync: true, sync_interval: 60, live_preview: true, toolbar: true, daily_note: true, start_note: 'blank', auto_lock: 300 },
             timer: null, dirty: false, view: '', syncing: false, syncTimer: null, lastEdit: 0,
             side: 'tree', tag: '', blobs: new Map() };
@@ -56,6 +56,11 @@ export async function A(cmd, args) {
   try { return await api(cmd, args); }
   catch (e) { if (e.code === 'locked') { wipe(); onLocked(); } throw e; }
 }
+/* The phone's own name for its biometric (Apple's are names, not translated). */
+export const bioLabel = () => ({ face: 'Face ID', touch: 'Touch ID' })[S.deviceQuickKind] || tr('Fingerprint');
+export const bioUnlock = () => (S.deviceQuickKind === 'face' || S.deviceQuickKind === 'touch'
+  ? tr('Unlock with {name}', { name: bioLabel() }) : tr('Unlock with fingerprint'));
+
 export function wipe() {            // drop decrypted content from the DOM and from memory
   clearTimeout(S.timer); clearInterval(S.syncTimer); S.dirty = false;
   S.note = null; S.tree = null; S.sel = null; S.preview = false; S.q = ''; S.side = 'tree'; S.tag = '';

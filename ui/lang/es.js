@@ -346,5 +346,19 @@ export default {
  "“{name}” is larger than 4 MB.": "«{name}» ocupa más de 4 MB.",
  "• List": "• Lista",
  "‹ All notes": "‹ Todas las notas",
- "☑ Task": "☑ Tarea"
+ "☑ Task": "☑ Tarea",
+ "Existing file…": "Archivo existente…",
+ "Fingerprint": "Huella digital",
+ "New sync file…": "Nuevo archivo de sincronización…",
+ "Unlock with your fingerprint or face instead of typing the password.": "Desbloquee con su huella o su cara en lugar de escribir la contraseña.",
+ "Choose where to keep an encrypted sync file, for example Google Drive or iCloud Drive. Your computers can then use the same file. You can change this later in Settings.": "Elija dónde guardar un archivo de sincronización cifrado, por ejemplo en Google Drive o iCloud Drive. Sus ordenadores podrán usar el mismo archivo. Puede cambiarlo más tarde en Ajustes.",
+ "Enter the vault password, then choose your vault's sync file (.canb) in Google Drive, iCloud Drive or another cloud app. On a computer, set it in Settings → Sync → File…": "Escriba la contraseña de la bóveda y elija su archivo de sincronización (.canb) en Google Drive, iCloud Drive u otra app en la nube. En un ordenador, configúrelo en Ajustes → Sincronizar → Archivo…",
+ "Choose your language": "Elija su idioma",
+ "You can change it later in Settings.": "Puede cambiarlo más tarde en Ajustes.",
+ "Next time, open your notes with your fingerprint or face instead of typing the password. Your password and recovery key keep working.": "La próxima vez, abra sus notas con su huella o su cara en lugar de escribir la contraseña. Su contraseña y su clave de recuperación siguen funcionando.",
+ "Not now": "Ahora no",
+ "Turn on": "Activar",
+ "Unlock with your fingerprint or face?": "¿Desbloquear con su huella o su cara?",
+ "Unlock with {name}": "Desbloquear con {name}",
+ "Unlock with fingerprint": "Desbloquear con huella"
 };

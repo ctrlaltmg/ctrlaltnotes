@@ -1257,3 +1257,43 @@ fn events_carry_no_note_content_and_a_user_lock_sends_none() {
     s.app_backgrounded();
     assert_eq!(got.lock().unwrap().len(), 3, "no listener, no events");
 }
+
+// ------------------------------------------------------------ phones: the private copy moves
+
+#[test]
+fn repoint_bundle_follows_a_moved_app_container() {
+    let d = tempdir().unwrap();
+    let mut c = desktop_cfg(d.path());
+    c.can_pick_paths = false; // a phone: paths come from the app shell only
+    let s = Service::new(c);
+    call(&s, "create_vault", json!({"password": PW})).unwrap();
+    let old = d.path().join("old-container/copy.canb");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    s.dispatch("set_sync", &json!({"kind": "bundle"}), Some(&old))
+        .unwrap();
+    call(&s, "sync_now", json!({})).unwrap();
+    // reinstall: the container (and the copy in it) is somewhere else now
+    let new = d.path().join("new-container/copy.canb");
+    std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+    std::fs::rename(&old, &new).unwrap();
+    std::fs::remove_dir_all(old.parent().unwrap()).unwrap();
+    assert!(
+        call(&s, "sync_now", json!({})).is_err(),
+        "the old path is gone"
+    );
+    s.repoint_bundle(&new).unwrap();
+    call(&s, "sync_now", json!({})).unwrap();
+    // saved, so it survives a restart
+    let saved = std::fs::read_to_string(d.path().join("settings.json")).unwrap();
+    assert!(saved.contains("new-container") && !saved.contains("old-container"));
+    // a folder target is never changed by it
+    let cloud = d.path().join("cloud");
+    std::fs::create_dir_all(&cloud).unwrap();
+    s.dispatch("set_sync", &json!({"kind": "folder"}), Some(&cloud))
+        .unwrap();
+    s.repoint_bundle(&new).unwrap();
+    assert_eq!(call(&s, "status", json!({})).unwrap()["sync"], "folder");
+    assert!(!std::fs::read_to_string(d.path().join("settings.json"))
+        .unwrap()
+        .contains("new-container"));
+}

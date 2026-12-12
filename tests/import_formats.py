@@ -110,6 +110,7 @@ try:
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.goto(url)
+        page.get_by_role("button", name="Continue").click()      # first run: keep the system language
         page.get_by_label("New password").fill(PW); page.get_by_label("Repeat password").fill(PW)
         page.get_by_role("button", name="Create encrypted vault").click()
         page.get_by_label("I have saved my recovery key.").check(); page.get_by_role("button", name="Continue").click()

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: first run, recovery key, joining, unlock and the main screen. */
-import { $app, A, S, api, applyTheme, brand, h, toast, wipe } from './core.js';
-import { languagePref, setLanguage, tr } from './i18n.js';
+import { $app, A, S, api, applyTheme, bioLabel, bioUnlock, brand, h, toast, wipe } from './core.js';
+import { LANGUAGES, languageCode, languagePref, setLanguage, systemLanguage, tr } from './i18n.js';
 import { startAutoSync } from './main.js';
 import { dialog } from './menus.js';
 import { newPasswordFields } from './passwords.js';
@@ -10,6 +10,27 @@ import { chooseSync } from './settings.js';
 import { draw } from './sidebar.js';
 
 /* ---------- screens: first run ---------- */
+/* Step 1 of the first run: the language, before anything else. Later it is changed in Settings
+ * only (it is not offered on the unlock screen). */
+export function showWelcome(note) {
+  S.view = 'welcome'; wipe();
+  const nameOf = (c) => (LANGUAGES.find(([x]) => x === c) || LANGUAGES[0])[1];
+  const choices = [['system', tr('System ({name})', { name: nameOf(systemLanguage()) })], ...LANGUAGES];
+  const err = h('div', { class: 'err', role: 'alert' }, note || '');
+  const pick = async (v) => {
+    err.textContent = '';
+    try { await A('set_language', { language: v }); } catch (e) { err.textContent = e.message || tr('Could not save the setting.'); return; }
+    setLanguage(v); showWelcome(note);       // redraw in the chosen language
+  };
+  const list = h('div', { class: 'langs', role: 'radiogroup', 'aria-label': tr('Language') },
+    ...choices.map(([v, l]) => h('button', { type: 'button', class: 'lang' + (v === languagePref() ? ' on' : ''), role: 'radio', 'aria-checked': String(v === languagePref()), lang: v === 'system' ? null : v, onclick: () => pick(v) }, l)));
+  const go = h('button', { class: 'go', type: 'button', onclick: () => showCreate(note) }, tr('Continue'));
+  $app.append(h('div', { class: 'lock' }, h('div', { class: 'form' },
+    brand(), h('h1', {}, tr('Choose your language')), h('div', { class: 'sub' }, tr('You can change it later in Settings.')),
+    list, go, err)));
+  go.focus();
+}
+
 export function showCreate(note) {
   S.view = 'create'; wipe();
   const err = h('div', { class: 'err', role: 'alert' }, note || '');
@@ -17,11 +38,15 @@ export function showCreate(note) {
   const f = newPasswordFields((ok) => { go.disabled = !ok; });
   const form = h('form', { onsubmit: async (ev) => {
     ev.preventDefault(); err.textContent = ''; go.disabled = true;
-    try { const r = await A('create_vault', { password: f.pw.value }); f.reset(); showRecovery(r.recovery_key, async () => { await showMain(); offerSync(); }); }
+    try {
+      let pw = f.pw.value;
+      const r = await A('create_vault', { password: pw }); f.reset();
+      showRecovery(r.recovery_key, async () => { await showMain(); await offerQuick(pw); pw = ''; await offerSync(); });
+    }
     catch (e) { err.textContent = e.message || tr('Could not create the vault.'); go.disabled = !f.state.valid; }
   } }, brand(), h('h1', {}, tr('Create your vault')), h('div', { class: 'sub' }, tr('Everything is encrypted on this device before it is stored or synced.')),
     f.node, go, err,
-    S.canPick ? h('button', { type: 'button', class: 'link', onclick: () => showJoin() }, tr('I already have a vault in my cloud storage')) : null,
+    (S.canPick || S.canPickFile) ? h('button', { type: 'button', class: 'link', onclick: () => showJoin() }, tr('I already have a vault in my cloud storage')) : null,
     vaultSwitcher(err));
   $app.append(h('div', { class: 'lock' }, form)); f.focus();
 }
@@ -45,22 +70,45 @@ export function showJoin(note) {
   const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: tr('Vault password'), 'aria-label': tr('Vault password'), autofocus: true });
   const go = async (kind) => {
     err.textContent = '';
-    try { await A('join_vault', { kind, password: pw.value }); pw.value = ''; await showMain(); }
+    try { let p = pw.value; await A('join_vault', { kind, password: p }); pw.value = ''; await showMain(); await offerQuick(p); p = ''; }
     catch (e) { pw.value = ''; if (e.code === 'cancelled') return; err.textContent = e.code === 'throttled' ? tr('Too many attempts. Wait {n}s.', { n: e.retry }) : (e.message || tr('Could not join.')); }
   };
   $app.append(h('div', { class: 'lock' }, h('div', { class: 'form' },
     brand(), h('h1', {}, tr('Use an existing vault')),
-    h('div', { class: 'sub' }, tr('Enter the vault password, then choose where your synced vault is (a cloud-synced folder, or a single vault file).')),
-    pw, h('div', { class: 'row2' },
+    h('div', { class: 'sub' }, S.canPick ? tr('Enter the vault password, then choose where your synced vault is (a cloud-synced folder, or a single vault file).')
+      : tr('Enter the vault password, then choose your vault\'s sync file (.canb) in Google Drive, iCloud Drive or another cloud app. On a computer, set it in Settings → Sync → File…')),
+    pw, S.canPick ? h('div', { class: 'row2' },
       h('button', { type: 'button', class: 'go', onclick: () => go('folder') }, tr('Choose folder…')),
-      h('button', { type: 'button', class: 'go', onclick: () => go('bundle') }, tr('Choose file…'))),
+      h('button', { type: 'button', class: 'go', onclick: () => go('bundle') }, tr('Choose file…')))
+      : h('button', { type: 'button', class: 'go', onclick: () => go('bundle') }, tr('Choose file…')),
     err, h('button', { type: 'button', class: 'link', onclick: () => showCreate() }, tr('Back')))));
   pw.focus();
 }
 
+/* Right after creating or opening a vault on a phone: unlock it with a fingerprint or face from
+ * now on? Uses the password just typed (it never leaves this function), so it is not asked again. */
+export async function offerQuick(password) {
+  if (!S.deviceQuick || S.quick || !password) return;
+  const r = await dialog(tr('Unlock with your fingerprint or face?'), [], tr('Turn on'),
+    h('div', { class: 'hint' }, tr('Next time, open your notes with your fingerprint or face instead of typing the password. Your password and recovery key keep working.')),
+    [[tr('Not now'), null]]);
+  if (!r) return;
+  try { await A('quick_enroll_device', { password, label: bioLabel(), lang: languageCode() }); await refreshStatus(); toast(tr('Enabled.')); }
+  catch (e) { if (e.code !== 'cancelled') toast(e.message || tr('Could not set up.')); }
+}
+
 /* Right after creating a vault (desktop): sync is on by default once a location is chosen. */
 export async function offerSync() {
-  if (!S.canPick || S.sync) return;
+  if (S.sync) return;
+  if (!S.canPick) {
+    if (!S.canPickFile) return;
+    const r = await dialog(tr('Sync your notes'), [], tr('New sync file…'),
+      h('div', { class: 'hint' }, tr('Choose where to keep an encrypted sync file, for example Google Drive or iCloud Drive. Your computers can then use the same file. You can change this later in Settings.')),
+      [[tr('Existing file…'), 'open'], [tr('Skip'), null]]);
+    if (!r) return;
+    await chooseSync('bundle', r.alt !== 'open');
+    return;
+  }
   const r = await dialog(tr('Sync your notes'), [], tr('Choose cloud folder…'),
     h('div', { class: 'hint' }, tr('Pick the folder your cloud service (Proton Drive, iCloud, Dropbox…) keeps in sync. Notes will then sync automatically, always encrypted. You can change this later in Settings.')),
     [[tr('Single file…'), 'bundle'], [tr('Skip'), null]]);
@@ -71,7 +119,7 @@ export async function offerSync() {
 /* Show whichever screen fits the current vault folder. */
 export async function route(note) {
   const st = await refreshStatus();
-  if (!st.exists) showCreate(note); else if (!st.unlocked) showUnlock(note); else await showMain();
+  if (!st.exists) showWelcome(note); else if (!st.unlocked) showUnlock(note); else await showMain();
 }
 
 /* Quiet footer on the lock screens (desktop only): work in another vault folder instead.
@@ -100,10 +148,18 @@ export function showUnlock(note) {
   const failMsg = (e) => (e.code === 'throttled' ? tr('Too many attempts. Wait {n}s.', { n: e.retry }) : null);
   const key = h('button', { type: 'button', class: 'go alt2', hidden: true, onclick: async () => {
     err.textContent = '';
-    try { const info = await api('quick_info'); const secret = await window.CANQuick.getSecret(info); await A('unlock_quick', { secret }); await showMain(); }
-    catch (e) { err.textContent = failMsg(e) || e.message || tr('Could not unlock.'); }
+    try {
+      if (S.deviceQuick) await A('unlock_quick_device', { lang: languageCode() });
+      else { const info = await api('quick_info'); const secret = await window.CANQuick.getSecret(info); await A('unlock_quick', { secret }); }
+      await showMain();
+    }
+    catch (e) { if (e.code === 'cancelled') return; err.textContent = failMsg(e) || e.message || tr('Could not unlock.'); }
   } }, tr('Unlock with security key / fingerprint'));
-  api('status').then((st) => { if (st.quick && window.CANQuick.supported()) key.hidden = false; }).catch(() => {});
+  api('status').then((st) => {
+    S.deviceQuick = !!st.device_quick; S.deviceQuickKind = st.device_quick_kind || '';
+    if (S.deviceQuick) key.textContent = bioUnlock();
+    if (st.quick && (S.deviceQuick || window.CANQuick.supported())) { key.hidden = false; if (S.deviceQuick) key.click(); }
+  }).catch(() => {});
   const form = h('form', { onsubmit: async (ev) => {
     ev.preventDefault(); err.textContent = '';
     try { await A('unlock', useRec ? { recovery: pw.value } : { password: pw.value }); pw.value = ''; await showMain(); }
@@ -115,7 +171,7 @@ export function showUnlock(note) {
 /* ---------- main ---------- */
 export async function refreshStatus() {
   const st = await api('status');
-  S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.mobile = !!st.mobile; S.idle = st.idle_lock || 300; S.quick = !!st.quick;
+  S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.canPickFile = !!st.can_pick_file; S.deviceQuick = !!st.device_quick; S.deviceQuickKind = st.device_quick_kind || ''; S.mobile = !!st.mobile; S.idle = st.idle_lock || 300; S.quick = !!st.quick;
   S.vaultCustom = !!st.vault_custom; S.vaultLabel = st.vault_label || '';
   if (st.theme) applyTheme(st.theme);
   if (st.language && st.language !== languagePref()) setLanguage(st.language);

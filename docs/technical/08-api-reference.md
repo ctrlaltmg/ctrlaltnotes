@@ -16,7 +16,7 @@ Service::dispatch(cmd: &str, args: &Value, host_path: Option<&Path>) -> Result<V
 
 Every call is first checked against the **command contract** (`crates/service/src/contract.rs`): the command must exist, every argument must be one it takes, required ones must be present and each must have its declared type (`string`, `id` = 32 hex characters, `boolean`, `integer`, `id[]`, `string[]`, `{path,text}[]`; an optional argument may be `null`). Anything else is refused with `bad_request` (unknown command: `not_found`) before the command runs; each command's own checks (lengths, ranges, existence) still follow. Tests keep the contract in step with the dispatcher, with every call the interface makes and with this page. `save_attachment` also takes an optional `name`, used only by the desktop app as the file name suggested in its save dialog.
 
-Commands other than `status`, `touch`, `create_vault`, `unlock`, `unlock_quick`, `join_vault`, `quick_info` need an **unlocked** vault and otherwise fail with `locked`.
+Commands other than `status`, `touch`, `create_vault`, `unlock`, `unlock_quick`, `unlock_quick_device`, `join_vault`, `quick_info` need an **unlocked** vault and otherwise fail with `locked`.
 
 ## Errors
 
@@ -98,7 +98,7 @@ See [Note features](20-note-features.md). Every `id` / `note` argument must be a
 | Command | Arguments | Result |
 |---|---|---|
 | `sync_now` | `auto?` (bool) | report `{pushed,pulled,conflicts,errors,rolled_back,unchanged,merged,purged,trashed_missing}` (counts; `rolled_back` = older copies found and repaired, the app warns; `unchanged` = files not read again because nothing changed; `merged` = notes edited on both sides and combined; `purged` = deletion records older than 180 days removed; `trashed_missing` = unchanged items missing after this device was away over 180 days, moved to the trash, the app warns); `auto:true` does not reset the idle timer |
-| `set_sync` | `kind`; path from native dialog | `{ok}` (desktop) |
+| `set_sync` | `kind`, `create?`; path from native dialog | `{ok}` (desktop; Android: `kind` `bundle` only, picked with the system picker, `create` makes a new file) |
 | `clear_sync` | none | `{ok}` |
 
 ## Settings
@@ -124,6 +124,8 @@ A selected folder includes everything inside it. An empty `ids` array is an erro
 |---|---|---|
 | `quick_info` | none | `{enrolled, cred_id, salt, rp_id, label}` |
 | `quick_enroll` | `password`, `secret`, `cred_id`, `salt`, `rp_id`, `label?` | `{ok}`; password check is throttled |
+| `quick_enroll_device` | `password`, `label?`, `lang?` | `{ok}`. Phones only: the app shell asks for a fingerprint or face and keeps the secret in the Android Keystore or the iOS Keychain; `lang` (`en`, `de`, `es`, `fr`, `pt`) picks the system prompt's words; elsewhere `bad` |
+| `unlock_quick_device` | `lang?` | `{ok}`. Phones only, as above |
 | `quick_remove` | none | `{ok}` |
 
 ## Example

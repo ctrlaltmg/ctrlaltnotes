@@ -41,6 +41,9 @@ export function setLanguage(p) {
   try { localStorage.setItem('can.lang', pref); } catch (_) { /* storage unavailable */ }
 }
 
+/** The language in use now (the system one resolved). */
+export const languageCode = () => (pref === 'system' ? systemLanguage() : pref);
+
 /** The choice as stored: 'system' or a language code. */
 export const languagePref = () => pref;
 

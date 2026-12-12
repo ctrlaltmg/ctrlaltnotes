@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: the settings popup, password and key changes, export. */
-import { A, S, THEMES, applyTheme, clear, h, toast } from './core.js';
+import { A, S, THEMES, applyTheme, bioLabel, clear, h, toast } from './core.js';
 import { flush, renderDoc } from './editor.js';
 import { importNotes } from './extras.js';
-import { LANGUAGES, languagePref, setLanguage, systemLanguage, tr } from './i18n.js';
+import { LANGUAGES, languageCode, languagePref, setLanguage, systemLanguage, tr } from './i18n.js';
 import { doSync, startAutoSync } from './main.js';
 import { closeMenus, dialog } from './menus.js';
 import { newPasswordFields } from './passwords.js';
@@ -69,9 +69,11 @@ export function openSettings() {
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Theme')), h('small', {}, tr('Dark, light, or follow the operating system setting.'))), th),
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Language')), h('small', {}, tr('The language of the app. System follows your computer or phone.'))), lang));
     /* Security */
-    const quickRow = h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Security key / fingerprint unlock')),
-      h('small', {}, !window.CANQuick.supported() ? tr('Not available on this device. Your password and recovery key still work.') : S.quick ? tr('Enabled. Your password and recovery key still work.') : tr('Unlock with a YubiKey, Touch ID or Windows Hello instead of typing the password.'))),
-      window.CANQuick.supported() ? h('button', { onclick: S.quick ? removeQuick : enrollQuick }, S.quick ? tr('Remove') : tr('Set up…')) : null);
+    const canQuick = S.deviceQuick || window.CANQuick.supported();
+    const quickRow = h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, S.deviceQuick ? bioLabel() : tr('Security key / fingerprint unlock')),
+      h('small', {}, !canQuick ? tr('Not available on this device. Your password and recovery key still work.') : S.quick ? tr('Enabled. Your password and recovery key still work.')
+        : S.deviceQuick ? tr('Unlock with your fingerprint or face instead of typing the password.') : tr('Unlock with a YubiKey, Touch ID or Windows Hello instead of typing the password.'))),
+      canQuick ? h('button', { onclick: S.quick ? removeQuick : enrollQuick }, S.quick ? tr('Remove') : tr('Set up…')) : null);
     body.append(h('h3', {}, tr('Security')),
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Password')), h('small', {}, tr('Changing it issues a new recovery key and removes security-key unlock.'))), h('button', { onclick: () => { close(); changePassword(); } }, tr('Change…'))),
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Encryption key')), h('small', {}, tr('Re-encrypts every note with a new key, so an old copy of the key reads nothing new. Issues a new recovery key; your other devices switch at their next unlock.'))), h('button', { onclick: () => { close(); rotateKey(); } }, tr('Replace…'))),
@@ -82,8 +84,13 @@ export function openSettings() {
     const iv = h('select', { 'aria-label': tr('Sync interval') }, ...[[15, tr('15 seconds')], [30, tr('30 seconds')], [60, tr('1 minute')], [300, tr('5 minutes')], [900, tr('15 minutes')]].map(([v, l]) => { const o = h('option', { value: String(v) }, l); if (v === S.set.sync_interval) o.selected = true; return o; }));
     iv.addEventListener('change', async () => { try { await A('set_settings', { sync_interval: parseInt(iv.value, 10) }); S.set.sync_interval = parseInt(iv.value, 10); startAutoSync(); } catch (e) { toast(e.message); } });
     body.append(h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Sync interval'))), iv));
-    if (S.mobile) {
+    if (S.mobile && !S.canPickFile) {
       body.append(h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Sync location')), h('small', {}, tr('Not available on phones yet: phones cannot share a folder with your cloud app. Notes stay on this phone, encrypted.')))));
+    }
+    if (S.canPickFile && !S.canPick) {
+      body.append(h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Sync location')), h('small', {}, S.sync ? tr('File: {place}', { place: S.syncLabel }) : tr('Not set'))),
+        h('span', { class: 'btnrow' }, h('button', { onclick: () => chooseSync('bundle').then(render) }, tr('Existing file…')), h('button', { onclick: () => chooseSync('bundle', true).then(render) }, tr('New sync file…')),
+          S.sync ? h('button', { onclick: async () => { await A('clear_sync'); await refreshStatus(); draw(); render(); } }, tr('Stop')) : null)));
     }
     if (S.canPick) {
       body.append(h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Sync location')), h('small', {}, S.sync ? (S.sync === 'folder' ? tr('Folder: {place}', { place: S.syncLabel }) : tr('File: {place}', { place: S.syncLabel })) : tr('Not set'))),
@@ -106,6 +113,14 @@ export function openSettings() {
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Export to Markdown files')), h('small', {}, S.canPick ? tr('Choose which folders and notes to export. Exported files are NOT encrypted.') : tr('Choose which folders and notes to export. Your browser saves them to its Downloads folder. They are NOT encrypted.'))), h('button', { onclick: () => { close(); exportMd(); } }, tr('Export…'))));
   };
   async function enrollQuick() {
+    if (S.deviceQuick) {
+      const d = await dialog(tr('Set up security key / fingerprint'), [{ name: 'pw', label: tr('Current password'), type: 'password' }], tr('Continue'),
+        h('div', { class: 'hint' }, tr('You will be asked to touch your key or use your fingerprint.')));
+      if (!d) return;
+      try { await A('quick_enroll_device', { password: d.pw, label: bioLabel(), lang: languageCode() }); await refreshStatus(); toast(tr('Enabled.')); render(); }
+      catch (e) { if (e.code !== 'cancelled') toast(e.message || tr('Could not set up.')); }
+      return;
+    }
     const r = await dialog(tr('Set up security key / fingerprint'), [{ name: 'pw', label: tr('Current password'), type: 'password' }, { name: 'label', label: tr('Name (e.g. YubiKey)'), value: tr('Security key') }], tr('Continue'),
       h('div', { class: 'hint' }, tr('You will be asked to touch your key or use your fingerprint.')));
     if (!r) return;
@@ -122,8 +137,8 @@ export function openSettings() {
   ov.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === ov) close(); });
   render(); document.body.append(ov);
 }
-export async function chooseSync(kind) {
-  try { await A('set_sync', { kind }); await refreshStatus(); draw(); startAutoSync(); toast(tr('Sync location set.')); doSync(true); }
+export async function chooseSync(kind, create) {
+  try { await A('set_sync', create ? { kind, create: true } : { kind }); await refreshStatus(); draw(); startAutoSync(); toast(tr('Sync location set.')); doSync(true); }
   catch (e) { if (e.code !== 'cancelled') toast(e.message); }
 }
 export async function changePassword() {

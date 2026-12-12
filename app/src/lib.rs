@@ -13,9 +13,13 @@
 //!     compromised page can only ask the user to pick a location, never name one.
 //!   * The window CSP allows no remote content and no inline script/style.
 //!   * Keys are wiped when the window closes or the app exits (and on idle, by the service).
-//!   * Phones: no file or folder pickers (they give links into other apps, not paths), so every
-//!     path-taking command is refused there; the service hides those features.
+//!   * Phones: no folder pickers (they give links into other apps, not paths), so path-taking
+//!     commands are refused there; the service hides those features. The exceptions are
+//!     for the sync file and fingerprint / face unlock, both handled in `phone.rs` (Android and iOS).
 #![forbid(unsafe_code)]
+
+#[cfg(mobile)]
+mod phone;
 
 use ctrlaltnotes_service::{ApiError, Service, ServiceConfig};
 use serde_json::Value;
@@ -96,6 +100,10 @@ async fn rpc(
     args: Value,
 ) -> Result<Value, String> {
     let run = || -> Result<Value, ApiError> {
+        #[cfg(mobile)]
+        if let Some(r) = phone::handle(&app, svc.inner(), &cmd, &args) {
+            return r;
+        }
         if cmd == "open_vault_folder" {
             // only from the lock screen: never show the picker over an open vault
             let st = svc.dispatch("status", &Value::Object(Default::default()), None)?;
@@ -163,7 +171,14 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(navigation_guard)
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(target_os = "android")]
+    let app = app.plugin(tauri_plugin_biometric::init());
+    #[cfg(mobile)]
+    let app = app
+        .plugin(tauri_plugin_can_files::init())
+        .manage(phone::SyncLock::default());
+    let app = app
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let mut cfg = ServiceConfig::new(dir.join("vault"));
@@ -180,11 +195,16 @@ pub fn run() {
             };
             match event {
                 WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed => s.lock_now(),
-                // phones: another app or the home screen came to the front, and back
+                // phones: another app, the home screen or a system sheet came to the front
                 #[cfg(mobile)]
                 WindowEvent::Suspended => s.app_backgrounded(),
-                #[cfg(mobile)]
+                // and back. On iOS `Suspended` means "resigned active" (a Face ID sheet does
+                // that too) while `Resumed` only follows a real trip to the background, so the
+                // matching "active again" is `Focused(true)`, which also follows every `Resumed`.
+                #[cfg(target_os = "android")]
                 WindowEvent::Resumed => s.app_foregrounded(),
+                #[cfg(target_os = "ios")]
+                WindowEvent::Focused(true) => s.app_foregrounded(),
                 _ => {}
             }
         })

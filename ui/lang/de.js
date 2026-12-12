@@ -346,5 +346,19 @@ export default {
  "“{name}” is larger than 4 MB.": "„{name}“ ist größer als 4 MB.",
  "• List": "• Liste",
  "‹ All notes": "‹ Alle Notizen",
- "☑ Task": "☑ Aufgabe"
+ "☑ Task": "☑ Aufgabe",
+ "Existing file…": "Vorhandene Datei…",
+ "Fingerprint": "Fingerabdruck",
+ "New sync file…": "Neue Sync-Datei…",
+ "Unlock with your fingerprint or face instead of typing the password.": "Mit Fingerabdruck oder Gesicht entsperren, statt das Passwort einzugeben.",
+ "Choose where to keep an encrypted sync file, for example Google Drive or iCloud Drive. Your computers can then use the same file. You can change this later in Settings.": "Wählen Sie, wo eine verschlüsselte Sync-Datei liegen soll, zum Beispiel in Google Drive oder iCloud Drive. Ihre Computer können dann dieselbe Datei verwenden. Sie können das später in den Einstellungen ändern.",
+ "Enter the vault password, then choose your vault's sync file (.canb) in Google Drive, iCloud Drive or another cloud app. On a computer, set it in Settings → Sync → File…": "Geben Sie das Passwort des Tresors ein und wählen Sie dann seine Sync-Datei (.canb) in Google Drive, iCloud Drive oder einer anderen Cloud-App. Auf einem Computer legen Sie sie unter Einstellungen → Synchronisieren → Datei… fest.",
+ "Choose your language": "Sprache wählen",
+ "You can change it later in Settings.": "Sie können sie später in den Einstellungen ändern.",
+ "Next time, open your notes with your fingerprint or face instead of typing the password. Your password and recovery key keep working.": "Öffnen Sie Ihre Notizen künftig mit Fingerabdruck oder Gesicht, statt das Passwort einzugeben. Passwort und Wiederherstellungsschlüssel funktionieren weiterhin.",
+ "Not now": "Nicht jetzt",
+ "Turn on": "Aktivieren",
+ "Unlock with your fingerprint or face?": "Mit Fingerabdruck oder Gesicht entsperren?",
+ "Unlock with {name}": "Mit {name} entsperren",
+ "Unlock with fingerprint": "Mit Fingerabdruck entsperren"
 };

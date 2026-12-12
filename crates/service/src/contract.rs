@@ -169,7 +169,7 @@ pub const COMMANDS: &[Command] = &[
         ],
     ),
     c("sync_now", &[opt("auto", Bool)]),
-    c("set_sync", &[req("kind", Str)]),
+    c("set_sync", &[req("kind", Str), opt("create", Bool)]),
     c("clear_sync", &[]),
     c("export_markdown", &[opt("ids", Ids)]),
     c("export_download", &[opt("ids", Ids)]),
@@ -199,6 +199,14 @@ pub const COMMANDS: &[Command] = &[
     ),
     c("quick_remove", &[]),
     c("unlock_quick", &[req("secret", Str)]),
+    // Phones: fingerprint / face unlock through the operating system. The app shell answers
+    // these itself (the secret never reaches the page); everywhere else they are refused.
+    // `lang` only picks the words of the system prompt.
+    c(
+        "quick_enroll_device",
+        &[req("password", Str), opt("label", Str), opt("lang", Str)],
+    ),
+    c("unlock_quick_device", &[opt("lang", Str)]),
 ];
 
 pub fn find(name: &str) -> Option<&'static Command> {
