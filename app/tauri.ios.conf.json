@@ -3,7 +3,8 @@
   "identifier": "app.ctrlaltnotes",
   "bundle": {
     "iOS": {
-      "minimumSystemVersion": "16.0"
+      "minimumSystemVersion": "16.0",
+      "bundleVersion": "5"
     }
   }
 }

@@ -11,6 +11,7 @@ order: 18
 * CI: the phone builds on main keep Gradle's downloaded dependencies, and the release and CodeQL jobs only read them (never anything a pull request wrote). This avoids Maven Central's rate limit (HTTP 429), which failed the first 0.1.0-alpha.5 Android build three times.
 * Dependencies: CodeQL action 4.39.6 (init, analyze and upload-sarif together; Dependabot now proposes them as one update, since mixed versions stop CodeQL) and Playwright 1.66.0 for the browser tests.
 * Docs: known limits say what is true since 0.1.0-alpha.5: the Android app is signed in every release but not in Google Play; the iPhone app is not distributed yet.
+* iPhone and iPad: ready for TestFlight uploads. The app now has Apple's privacy manifest (no tracking, no data collected; file timestamps only, for its own files and files you pick), and a whole-number build number (5, the same as Android's), since Apple refuses "0.1.0.5". Checked on a release build for a real device.
 
 ## 0.1.0-alpha.5 (2026-12-12)
 

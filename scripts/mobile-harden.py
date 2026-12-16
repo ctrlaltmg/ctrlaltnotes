@@ -21,7 +21,15 @@ iOS:
   * resizable and turnable: no UIRequiresFullScreen, every orientation on iPad (foldable
     iPhones, Split View, Stage Manager). The app covers its window itself when it goes to the
     background (ui/main.js).
+  * Face ID reason (NSFaceIDUsageDescription): without it iOS ends the app when it asks.
+  * privacy manifest (PrivacyInfo.xcprivacy), which App Store Connect requires: no tracking, no
+    data collected, and the one "required reason" API family the app uses, file timestamps
+    (stat, fstat, lstat, fstatat from Rust's file handling, NSFileModificationDate), for files
+    in the app's container (C617.1) and files the user picked (3B52.1).
+  * build number (CFBundleVersion): a whole number, the same as Android's versionCode. Apple
+    allows at most three numbers there and needs it to go up with every TestFlight upload.
 """
+import json
 import pathlib
 import re
 import sys
@@ -125,7 +133,46 @@ def ios(gen):
         yml.write_text(y)
     if "NSFaceIDUsageDescription" not in plists[0].read_text():
         fail("the Face ID reason is missing")
-    print("ios: resizable, every orientation (the window cover is done by the app), Face ID reason")
+    # App Store Connect refuses an upload without a privacy manifest that declares the APIs
+    # Apple lists as needing a reason (ITMS-91053). The folder is one of the target's sources.
+    (plists[0].parent / "PrivacyInfo.xcprivacy").write_text(PRIVACY_MANIFEST)
+    if "- path: " + plists[0].parent.name not in y:
+        fail("the privacy manifest's folder is not part of the app target")
+    # the build number must be a whole number that goes up with every release
+    app = gen.parent
+    code = json.loads((app / "tauri.android.conf.json").read_text())["bundle"]["android"]["versionCode"]
+    build = json.loads((app / "tauri.ios.conf.json").read_text())["bundle"]["iOS"].get("bundleVersion")
+    if build != str(code):
+        fail(f"bundle > iOS > bundleVersion ({build}) must equal Android's versionCode ({code})")
+    print("ios: resizable, every orientation (the window cover is done by the app), Face ID reason, "
+          f"privacy manifest, build number {build}")
+
+
+PRIVACY_MANIFEST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+				<string>3B52.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
+"""
 
 
 if __name__ == "__main__":
