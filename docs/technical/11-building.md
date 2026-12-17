@@ -167,15 +167,15 @@ The release workflow signs when the repository is set up for it, and stays unsig
 An APK from a website always asks the user once to allow installs from that app (their browser or file manager), whoever signed it; only Google Play avoids that (25 USD once, plus Google's identity checks).
 
 **iPhone and iPad (TestFlight).** Apple only installs apps from the App Store or TestFlight, so there is no iOS file in the release. With the Apple Developer Program set up as for macOS:
-1. In App Store Connect, create the app with the bundle id `app.ctrlaltnotes`, and a TestFlight group with a public link.
-2. The API key from the macOS steps needs the **App Manager** role (or create a second key with it).
-3. Repository variable `IOS_TESTFLIGHT` = `true`. Each release then builds for iPhone and iPad, lets Xcode sign it with the API key (no certificate is stored), and uploads it to TestFlight. After Apple's beta review, testers install it through the TestFlight app with the public link.
+1. In the Apple Developer site, register the App ID `app.ctrlaltnotes` (explicit, no extra capabilities). In App Store Connect, create the app with that bundle id, and a TestFlight group with a public link.
+2. The API key from the macOS steps needs the **App Manager** role (or create a second key with it). For iPhone only, without the Mac signing, the secrets `APPLE_API_ISSUER`, `APPLE_API_KEY` and `APPLE_API_KEY_P8` and the variable `APPLE_TEAM_ID` are enough.
+3. Repository variable `IOS_TESTFLIGHT` = `true`. Each release then builds for iPhone and iPad, lets Xcode sign it with the API key (no certificate is stored), and uploads it to TestFlight. The project already has what the upload checks: the Face ID reason, a privacy manifest (no tracking, no data collected; file timestamps for the app's own files and files the user picked) and a whole-number build number. On the first upload, App Store Connect asks about **encryption export compliance** (the app uses standard encryption to protect the user's own data); that answer is a legal declaration for the account holder. After Apple's beta review, testers install it through the TestFlight app with the public link.
 
 ## Releases
 
 Releases are built only by `.github/workflows/release.yml`, never on a laptop:
 
-1. Update the version in every `Cargo.toml` and in `app/tauri.conf.json`, raise `versionCode` in `app/tauri.android.conf.json` by one (Android refuses an update with the same or a lower number), and add the changelog entry. Run `./scripts/check.sh`.
+1. Update the version in every `Cargo.toml` and in `app/tauri.conf.json`, raise `versionCode` in `app/tauri.android.conf.json` and `bundleVersion` in `app/tauri.ios.conf.json` by one, to the same number (Android refuses an update with the same or a lower number; TestFlight refuses a build number it has seen; `scripts/mobile-harden.py` fails if the two differ), and add the changelog entry. Run `./scripts/check.sh`.
 2. Commit, then create a **signed** tag and push it: `git tag -s v0.1.0-alpha.1 -m "v0.1.0-alpha.1"`, then `git push origin v0.1.0-alpha.1`.
 3. The workflow:
    * runs the tests on macOS, Windows and Linux;
