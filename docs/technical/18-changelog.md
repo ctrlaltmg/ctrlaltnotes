@@ -7,6 +7,10 @@ order: 18
 
 ## Unreleased
 
+* **Installers that look the part.** The Mac disk image opens on a designed window: the app, an arrow, the Applications folder, on the brand's light background (sharp on Retina screens). The Windows setup has the app's icon and green header and sidebar, asks for its language first (English, Português, Español, Français, Deutsch), shows the AGPL license, and installs for the current user without an administrator prompt. The app always goes into the Start menu; a desktop shortcut is offered, not ticked.
+* Windows uninstall: the box that also deletes local data now says what it deletes: "Also delete my notes on this computer (cannot be undone)", in all five languages. It was "Delete the application data", which did not say that it removes the vault. Still not ticked by default.
+* Installers and app files carry the publisher (CtrlAltNotes), copyright, license (AGPL-3.0-only) and homepage: Windows' Apps list and file properties, the installer footer, macOS Get Info.
+* Release: the Tauri CLI is installed at an exact version (2.13.1) for the desktop builds, since the Windows installer texts are made from it (`scripts/check.sh` checks they match). The macOS build lays out the disk image window on CI too (`TAURI_BUNDLER_DMG_IGNORE_CI`).
 * CI: CodeQL runs from a workflow in the repository instead of GitHub's default setup, which could not build the phone plugin and so scanned none of its Kotlin or Swift. Both are now scanned while a real Android or iPhone build runs; the other languages are scanned as before.
 * CI: the phone builds on main keep Gradle's downloaded dependencies, and the release and CodeQL jobs only read them (never anything a pull request wrote). This avoids Maven Central's rate limit (HTTP 429), which failed the first 0.1.0-alpha.5 Android build three times.
 * Dependencies: CodeQL action 4.39.6 (init, analyze and upload-sarif together; Dependabot now proposes them as one update, since mixed versions stop CodeQL) and Playwright 1.66.0 for the browser tests.

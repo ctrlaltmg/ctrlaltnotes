@@ -67,4 +67,11 @@ tools/ui-check/node_modules/.bin/tsc -p tools/ui-check/tsconfig.json
 step "Interface text: every string goes through tr() and is in the translation template"
 python3 scripts/ui-strings.py --check
 
+step "Windows installer texts come from the Tauri CLI the release uses"
+cli=$(sed -n 's/.*cargo install tauri-cli --version "\([0-9][^"]*\)" --locked.*/\1/p' .github/workflows/release.yml | head -1)
+for f in app/installer/nsis/*.nsh; do
+  [ "$(basename "$f")" = hooks.nsh ] && continue
+  head -1 "$f" | grep -q "from tauri-cli $cli " || { echo "$f is not from tauri-cli $cli: python3 scripts/nsis-languages.py $cli" >&2; exit 1; }
+done
+
 printf '\nAll checks passed.\n'

@@ -65,8 +65,8 @@ Build on Windows (Tauri does not reliably cross-compile Windows installers from 
 3. WebView2 is part of Windows 10/11; the installer bundles the bootstrapper. For a fully offline installer set `"webviewInstallMode": {"type": "offlineInstaller"}` (about +130 MB).
 
 ```powershell
-cargo install tauri-cli --version "^2" --locked
-cargo tauri build            # → target\release\bundle\nsis and msi
+cargo install tauri-cli --version 2.13.1 --locked
+cargo tauri build --bundles nsis   # → target\release\bundle\nsis
 ```
 
 A GitHub Actions `windows-latest` runner can run the same commands.
@@ -115,10 +115,30 @@ CI builds both on every pull request (`.github/workflows/mobile.yml`; download t
 
 `scripts/mobile-project.sh` regenerates `app/gen/android` or `app/gen/apple` and applies the security settings; run it again after a Tauri upgrade. The generated folders are not committed.
 
+## Installers (macOS disk image, Windows setup)
+
+Both are set in `app/tauri.conf.json` (`bundle > macOS > dmg`, `bundle > windows > nsis`) with their files in `app/installer/`:
+
+* **macOS `.dmg`**: a 660 × 400 window with the app on the left, an arrow, and the Applications folder on the right (drag to install). The background is a Retina TIFF (1x and 2x). Finder applies the layout through AppleScript while the image is built; Tauri skips that step when `CI=true`, so the release sets `TAURI_BUNDLER_DMG_IGNORE_CI`. Building it locally may ask once to let your terminal control Finder. No license click-through when the disk image opens.
+* **Windows setup (NSIS)**: installs **for the current user** (no administrator prompt, into `%LOCALAPPDATA%\CtrlAltNotes`), asks for the language first (English, Português, Español, Français, Deutsch, the app's languages), shows the license (AGPL-3.0-only, set only for Windows in `app/tauri.windows.conf.json`), then the folder. The app always goes into the Start menu; the Finish page offers a desktop shortcut (not ticked) and to open the app (ticked). Uninstall (Settings → Apps) removes the app, its shortcuts and registry entries and keeps your notes, unless you tick "Also delete my notes on this computer (cannot be undone)", which deletes the vault folder in `%APPDATA%\app.ctrlaltnotes.desktop` and the WebView data. Header and sidebar images, icons and `installer/nsis/hooks.nsh` (header image on the right, desktop shortcut not ticked) complete it.
+* **Metadata**: publisher `CtrlAltNotes` (Windows' Apps list and the app's file properties), copyright `Copyright © 2026 CtrlAltNotes contributors` (installer footer, file properties, macOS Get Info), homepage `https://ctrlaltnotes.com` (links in Windows' Apps list), license `AGPL-3.0-only`.
+
+The Windows installer's texts (`app/installer/nsis/<Language>.nsh`) are Tauri's own with the delete-data line reworded. A custom text file replaces Tauri's for that language, so it must come from the Tauri CLI version the release uses; `release.yml` installs an exact version and `scripts/check.sh` fails if the files come from another. To move to a new Tauri CLI: change the version in `release.yml` (step "Tauri CLI"), then
+
+```bash
+cargo install tauri-cli --version <version> --locked
+python3 scripts/nsis-languages.py <version>
+```
+
+and check the installer on Windows.
+
+To check on a Mac that the Windows installer still compiles (texts, images, hooks; it does not run it): `brew install makensis`, put any file at `target/x86_64-pc-windows-msvc/release/ctrlaltnotes-desktop.exe`, then in `app/` run `LC_ALL=en_US.UTF-8 cargo tauri bundle --bundles nsis --target x86_64-pc-windows-msvc` (without a UTF-8 locale makensis crashes on macOS). The setup it makes contains that placeholder, so never ship it.
+
 ## Regenerating assets
 
 ```bash
 python3 brand/make_brand.py          # app icons and logos (needs rsvg-convert, Pillow, fontTools)
+python3 brand/make_installer_art.py  # DMG background, Windows installer images (rsvg-convert, Pillow; macOS for the DMG TIFF)
 ```
 
 ## How dependencies are chosen and tracked
