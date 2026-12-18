@@ -300,6 +300,7 @@ pub fn handle(
         "set_sync",
         "sync_now",
         "clear_sync",
+        "recognize_ink",
     ];
     if !MINE.contains(&cmd) {
         return None;
@@ -320,7 +321,37 @@ pub fn handle(
         "join_vault" | "set_sync" => Some(pick_sync_file(app, svc, cmd, args)),
         "sync_now" => Some(sync_now(app, svc, args)),
         "clear_sync" => Some(svc.dispatch(cmd, args, None).inspect(|_| forget_link(app))),
+        "recognize_ink" => Some(recognize_ink(app, svc, args)),
         _ => None,
+    }
+}
+
+/// Handwriting to text: iOS reads it with Apple Vision on the device; Android refuses (the
+/// service's answer). Only while the vault is open, like the notes it comes from.
+fn recognize_ink(app: &AppHandle, svc: &Service, args: &Value) -> Result<Value, ApiError> {
+    let st = status(svc)?;
+    if st.get("unlocked").and_then(Value::as_bool) != Some(true) {
+        return Err(ApiError::Locked);
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let image = args.get("image").and_then(Value::as_str).unwrap_or("");
+        if image.len() > 12 * 1024 * 1024 {
+            return Err(bad("the picture is too large"));
+        }
+        let lang = match args.get("lang").and_then(Value::as_str) {
+            Some(l @ ("de" | "es" | "fr" | "pt")) => l,
+            _ => "en",
+        };
+        app.can_files()
+            .recognize_text(image, lang)
+            .map(|text| json!({ "text": text }))
+            .map_err(|_| bad("Could not read the handwriting."))
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = app;
+        svc.dispatch("recognize_ink", args, None)
     }
 }
 
@@ -332,6 +363,9 @@ fn status_with_device(app: &AppHandle, svc: &Service) -> Result<Value, ApiError>
         o.insert("device_quick".into(), Value::Bool(ok));
         o.insert("device_quick_kind".into(), Value::String(kind.into()));
         o.insert("can_pick_file".into(), Value::Bool(true));
+        // handwriting to text on the device: iOS (Apple Vision). Android: no recognizer that
+        // works without Google's servers (see docs/technical/23-drawing.md)
+        o.insert("ink_text".into(), Value::Bool(cfg!(target_os = "ios")));
         if o.get("sync").and_then(Value::as_str) == Some("bundle") {
             if let Some(p) = load_link(app) {
                 o.insert("sync_label".into(), Value::String(p.name));

@@ -193,6 +193,92 @@ try:
         expect(ph.locator(".lpb")).to_have_text("milk and eggs")
         check("tapping an empty note writes in it")
 
+        # ---------------------------------------------------------------- drawing
+        def canvas_box():
+            expect(ph.locator(".ov.draw canvas")).to_be_visible()
+            ph.wait_for_timeout(100)
+            return ph.locator(".ov.draw canvas").bounding_box()
+
+        def pen(points, force=0.6, page=None):
+            """An Apple Pencil / stylus along `points`: pen pointer events with pressure."""
+            c = cdp if page is None else page
+            c.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": points[0][0], "y": points[0][1], "button": "left", "clickCount": 1, "pointerType": "pen", "force": force})
+            for k, (x, y) in enumerate(points[1:]):
+                c.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "button": "left", "buttons": 1, "pointerType": "pen", "force": min(1, force + k * 0.05)})
+            c.send("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": points[-1][0], "y": points[-1][1], "button": "left", "clickCount": 1, "pointerType": "pen", "force": 0})
+
+        sketch = None
+        for _ in range(40):                                  # the note just written, once saved
+            sketch = ph.evaluate("() => window.CAN.call('search', {query: 'milk and eggs'}).then(r => r.length ? r[0].id : null)")
+            if sketch: break
+            ph.wait_for_timeout(100)
+
+        def sbody():
+            return ph.evaluate("(id) => window.CAN.call('get_note', {id}).then(n => n.body)", sketch)
+
+        def strokes(want=None):
+            """The saved strokes' colour, width and pen flag (waiting for the save, at most 3 s)."""
+            for _ in range(30):
+                got = [l.rsplit(" ", 1)[0] for l in re.findall(r"^[kbrgo] [0-9.]+ [p-] \S+$", sbody(), re.M)]
+                if want is None or got == want: return got
+                ph.wait_for_timeout(100)
+            return got
+
+        ph.locator(".lpb").first.tap()
+        expect(ph.locator("textarea.lped")).to_be_focused()
+        expect(ph.get_by_role("button", name="Add a drawing")).to_be_visible()
+        check("the keyboard's bar starts with Add a drawing",
+              ph.locator(".tbar .tscroll button").first.get_attribute("aria-label") == "Add a drawing")
+        ph.get_by_role("button", name="Add a drawing").click()
+        cb = canvas_box()
+        check("a drawing opens full screen, taller than wide on a phone held upright",
+              cb["height"] > cb["width"] and ph.locator("textarea.lped").count() == 0)
+        x0, y0 = cb["x"] + 30, cb["y"] + 40
+        touch([(x0 + k * 12, y0 + k * 6) for k in range(12)])
+        ph.get_by_role("button", name="Blue", exact=True).click()
+        pen([(x0 + k * 10, y0 + 150 + (k % 3) * 8) for k in range(15)])
+        touch([(x0, y0 + 300), (x0 + 150, y0 + 320), (x0 + 200, y0 + 340)])      # a palm once a pen was used
+        ph.locator(".ov.draw .ddone").click()
+        expect(ph.locator(".ov.draw")).to_have_count(0)
+        st = strokes(["k 6 -", "b 6 p"])
+        check("a finger draws a line, a pen draws with pressure: %r" % st, st == ["k 6 -", "b 6 p"])
+        check("after a pen, a resting palm draws nothing", len(st) == 2)
+        fig = ph.locator("figure.ink")
+        expect(fig).to_be_visible()
+        check("the live preview shows the drawing as drawn", fig.locator("path").count() == 2 and fig.locator("path").nth(1).get_attribute("class") == "ink-b")
+        check("the drawing goes below the line being written, after a blank line",
+              re.fullmatch(r"milk and eggs\n\n```drawing\nv1 1000 1300 [0-9a-f]{8}\n[\s\S]*\n```\n", sbody()) is not None)
+
+        fig.tap()
+        cb = canvas_box()
+        check("tapping a drawing opens it to draw, not its Markdown", ph.locator("textarea.lped").count() == 0)
+        ph.get_by_role("button", name="Thick", exact=True).click(); ph.get_by_role("button", name="Red", exact=True).click()
+        at = lambda fx, fy: (cb["x"] + cb["width"] * fx, cb["y"] + cb["height"] * fy)
+        touch([at(0.6, 0.7), at(0.7, 0.8)])                 # a finger: no ink after a pen was seen
+        pen([at(0.6, 0.7), at(0.65, 0.75), at(0.7, 0.8)])
+        ph.get_by_role("button", name="Undo", exact=True).click()
+        ph.get_by_role("button", name="Redo", exact=True).click()
+        ph.get_by_role("button", name="Eraser", exact=True).click()
+        pen([(x0 + 20, y0 + 130 + k * 12) for k in range(6)])          # across the blue line
+        check("undo, redo and the eraser change the strokes", ph.evaluate("document.querySelector('.dbtn[aria-label=Undo]').disabled") is False)
+        # Android's Back closes the drawing and keeps it
+        armed()
+        ph.go_back()
+        expect(ph.locator(".ov.draw")).to_have_count(0)
+        st = strokes(["k 6 -", "r 12 p"])
+        check("Back keeps the drawing: blue erased, red thick added: %r" % st, st == ["k 6 -", "r 12 p"])
+
+        # a new drawing closed empty leaves nothing behind
+        before = sbody()
+        ph.locator(".lpb").first.tap()
+        ph.get_by_role("button", name="Add a drawing").click(); canvas_box()
+        check("Convert to text is hidden where the device cannot do it", ph.get_by_role("button", name="Convert to text", exact=True).count() == 0)
+        ph.locator(".ov.draw .ddone").click()
+        expect(ph.locator(".ov.draw")).to_have_count(0)
+        ph.wait_for_timeout(900)
+        after = sbody()
+        check("an empty new drawing is removed when closed: %r" % after[len(before) - 40:], after == before)
+
         # ---------------------------------------------------------------- a tablet: the wide layout, still touch
         ph.evaluate("() => window.CAN.call('set_settings', {start_note: 'blank'})")
         tab = b.new_context(viewport={"width": 834, "height": 1194}, is_mobile=True, has_touch=True).new_page()
@@ -206,6 +292,49 @@ try:
               tab.locator("aside").is_visible() and tab.locator(".sfoot .newbtn").is_visible()
               and tab.locator(".swipehint").count() == 0 and not tab.get_by_role("button", name="Show all notes").is_visible())
         tab.context.close()
+
+        # ---------------------------------------------------------------- an iPad: handwriting to text
+        # the app shell answers recognize_ink on iPhone and iPad (Apple Vision, on the device);
+        # here a stand-in answers it, and records what the page sent
+        ipad = b.new_context(viewport={"width": 834, "height": 1194}, is_mobile=True, has_touch=True)
+        ipad.add_init_script("""
+          let can; window.__ink = [];
+          Object.defineProperty(window, 'CAN', { configurable: true, get: () => can, set: (v) => {
+            const call = v.call;
+            v.call = (c, a) => c === 'recognize_ink' ? (window.__ink.push(a), Promise.resolve({ text: 'buy milk\\nand eggs' }))
+              : call(c, a).then((r) => (c === 'status' ? { ...r, ink_text: true } : r));
+            can = v; } });""")
+        ip = ipad.new_page()
+        ip.on("pageerror", lambda e: errors.append(str(e)))
+        icdp = ipad.new_cdp_session(ip)
+        ip.goto(url)
+        if ip.get_by_label("Password").count():
+            ip.get_by_label("Password").fill(PW); ip.get_by_role("button", name="Unlock", exact=True).click()
+        title = ip.evaluate("(id) => window.CAN.call('get_note', {id}).then(n => n.title)", sketch) or "Untitled"
+        ip.locator(".tree .row", has_text=title).first.click()
+        fig = ip.locator("figure.ink")
+        expect(fig).to_be_visible()
+        fig.tap()
+        expect(ip.locator(".ov.draw canvas")).to_be_visible(); ip.wait_for_timeout(100)
+        cb = ip.locator(".ov.draw canvas").bounding_box()
+        check("an iPad's drawing keeps its proportions", abs(cb["width"] / cb["height"] - 1000 / 1300) < 0.02)
+        ip.get_by_role("button", name="Select", exact=True).click()
+        pen([(cb["x"] + 2, cb["y"] + 2), (cb["x"] + cb["width"] * 0.3, cb["y"] + cb["height"] * 0.3)], page=icdp)
+        expect(ip.get_by_role("button", name="Delete selection", exact=True)).to_be_visible()
+        ip.get_by_role("button", name="Convert to text", exact=True).click()
+        expect(ip.get_by_label("Recognised text")).to_have_value("buy milk\nand eggs")
+        sent = ip.evaluate("window.__ink")
+        check("the selection goes to the device's recognizer as a PNG, with the language",
+              len(sent) == 1 and sent[0]["image"].startswith("iVBORw0KGgo") and sent[0]["lang"] == "en")
+        ip.get_by_label("Recognised text").fill("buy oat milk\nand eggs")
+        ip.get_by_role("button", name="Add text", exact=True).click()
+        expect(ip.locator(".ov")).to_have_count(0)
+        expect(ip.locator(".lpb", has_text="buy oat milk")).to_be_visible()
+        ip.wait_for_timeout(900)
+        nb = ip.evaluate("(id) => window.CAN.call('get_note', {id}).then(n => n.body)", sketch)
+        check("the text goes below the drawing, and the drawing stays", re.search(r"\n```\n\nbuy oat milk", nb) is not None and "```drawing" in nb)
+        check("each recognised line stays a line (hard line break)", "buy oat milk\\\nand eggs" in nb)
+        ipad.close()
 
         check("phone: no script errors: %r" % errors, not errors)
         b.close()

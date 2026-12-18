@@ -6,6 +6,7 @@ import { A, S, clear, h, toast } from './core.js';
 import { tr } from './i18n.js';
 import { dialog, itemMenu, newItem, refresh, restoreItem } from './menus.js';
 import { loadTree } from './screens.js';
+import { drawingView, newBlock, openDrawing } from './draw.js';
 import { liveEditor } from './live.js';
 import { renderTree, setNav, setSide, svgIcon } from './sidebar.js';
 
@@ -73,6 +74,7 @@ const I = {
   indent: () => svgIcon(['path', { d: 'M11 6h9M11 12h9M11 18h9M4 8.5 7.5 12 4 15.5' }]),
   outdent: () => svgIcon(['path', { d: 'M11 6h9M11 12h9M11 18h9M7.5 8.5 4 12l3.5 3.5' }]),
   done: () => svgIcon(['path', { d: 'm6 9 6 6 6-6' }]),
+  draw: () => svgIcon(['path', { d: 'M3 17c3-6 5-9 7-9 3 0-1 9 2 9 2 0 3-4 5-5' }], ['path', { d: 'm16 4 4 4-6 6h-4v-4z' }]),
 };
 /* [icon, name (tooltip and screen readers), action, Ctrl/Cmd key]; null = a gap between groups */
 export const TOOLS = () => [
@@ -93,10 +95,14 @@ export const MD_OPTS = {
   image: (id, alt) => { const img = h('img', { class: 'att', alt: alt || 'image', 'data-att': id }); loadAttachment(id).then((u) => { if (u) img.src = u; else img.replaceWith(h('span', { class: 'viz-err' }, tr('Image not found'))); }); return img; },
   attachment: (id, label) => h('button', { type: 'button', class: 'att-file', onclick: () => saveAttachment(id, label) }, '📎 ' + label),
   tag: (name) => h('button', { type: 'button', class: 'tag', onclick: () => setSide('tag', name) }, '#' + name),
+  /* a drawing opens to draw in where the note can be changed (drawOpen is set by renderDoc) */
+  drawing: (code) => drawingView(code, drawOpen),
   wikilink: (title, label) => h('a', { href: '#', class: 'wikilink' + (titleKnown(title) ? '' : ' missing'), title: titleKnown(title) ? tr('Open “{title}”', { title }) : tr('Create “{title}”', { title }), onclick: (e) => { e.preventDefault(); followLink(title); } }, label),
 };
+/** @type {((id: string) => void) | null} */ let drawOpen = null;
 export function renderDoc() {
   const doc = document.getElementById('doc'); if (!doc) return; clear(doc);
+  drawOpen = null;
   const t = document.getElementById('toggle'); if (t) t.textContent = S.preview ? tr('Edit') : tr('Preview');
   if (!S.note) {
     // a phone has no visible sidebar, so the empty screen offers the two ways forward itself
@@ -148,6 +154,18 @@ export function renderDoc() {
     });
   };
   let ta = null; let lp = null;
+  /* Drawings: the note's text is changed where it is being edited (the phone's blocks or the
+   * Markdown field), so saving and the preview follow as after typing. */
+  const body = () => (lp ? lp.body() : ta.value);
+  const change = (fn) => {
+    if (S.note !== n) return;                             // another note is open now
+    if (lp) { lp.update(fn); return; }
+    const v = fn(ta.value); if (v == null) return;
+    ta.value = v; ta.dispatchEvent(new Event('input', { bubbles: true })); paint();
+  };
+  const ink = window.CANInk;
+  const drawSave = (id) => (code, text) => change((md) => ink.replace(md, id, code, text));
+  drawOpen = (id) => { const code = ink.find(body(), id); if (code != null) openDrawing(code, drawSave(id), false); };
   if (inline) lp = liveEditor(n.body, (src) => window.renderMarkdown(src, MD_OPTS), (body) => { S.note.body = body; queueSave(); }, keys);
   else {
     ta = h('textarea', { class: 'ed', 'aria-label': tr('Markdown'), spellcheck: 'true', placeholder: tr('Write in Markdown…') }); ta.value = n.body;
@@ -163,14 +181,36 @@ export function renderDoc() {
     keys(ta);
   }
   const cur = () => (lp ? lp.current() : ta);
+  const addDrawing = () => {
+    const b = newBlock(); const id = (/^v1 \d+ \d+ ([0-9a-f]{8})/m.exec(b) || [])[1];
+    const ta0 = cur(); const prev = body();
+    // below the line the caret is on, with a blank line before and after it
+    edit(ta0, (v, st) => {
+      let at = v.indexOf('\n', st); if (at < 0) at = v.length;
+      const before = v.slice(0, at), rest = v.slice(at);
+      const sep = before === '' || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+      const tail = rest === '' || !rest.startsWith('\n\n') ? '\n' : '';
+      const t = sep + b + tail;
+      return { value: before + t + rest, start: at + t.length, end: at + t.length };
+    });
+    const inserted = body();
+    /** @type {HTMLElement | null} */ (document.activeElement)?.blur();      // the phone's keyboard goes away
+    const save = drawSave(id);
+    const code = ink.find(body(), id);
+    // closed while still empty: the note goes back to what it was
+    if (code != null) openDrawing(code, (c, text) => { if (c == null && !text && body() === inserted) change(() => prev); else save(c, text); }, true);
+  };
   const fileIn = h('input', { type: 'file', multiple: true, hidden: true, 'aria-label': tr('Choose files to attach') });
   fileIn.addEventListener('change', () => { sheet(false); attachFiles([...fileIn.files], cur); fileIn.value = ''; });
   fileIn.addEventListener('cancel', () => sheet(false));
   const btn = (icon, name, fn) => h('button', { type: 'button', title: name, 'aria-label': name, onmousedown: (e) => e.preventDefault(), onclick: fn }, icon());
+  // phones: drawing comes first on the bar, as with Apple's Notes
+  const drawBtn = btn(I.draw, tr('Add a drawing'), addDrawing);
   // phones: the buttons scroll sideways and Done stays at the end, like a keyboard's bar
   if (S.set.toolbar) page.append(h('div', { class: 'tbar', role: 'toolbar', 'aria-label': tr('Formatting') },
-    h('div', { class: 'tscroll' }, ...TOOLS().map((x) => (x ? btn(x[0], x[1], () => edit(cur(), x[2])) : h('span', { class: 'sep' }))),
-      n.locked ? null : h('span', { class: 'sep' }), n.locked ? null : btn(I.attach, tr('Attach an image or file (photo location data is removed)'), () => { sheet(true); fileIn.click(); }), fileIn),
+    h('div', { class: 'tscroll' }, S.mobile ? drawBtn : null, S.mobile ? h('span', { class: 'sep' }) : null, ...TOOLS().map((x) => (x ? btn(x[0], x[1], () => edit(cur(), x[2])) : h('span', { class: 'sep' }))),
+      h('span', { class: 'sep' }), S.mobile ? null : drawBtn,
+      n.locked ? null : btn(I.attach, tr('Attach an image or file (photo location data is removed)'), () => { sheet(true); fileIn.click(); }), fileIn),
     S.mobile ? Object.assign(btn(I.done, tr('Done'), () => { /** @type {HTMLElement | null} */ (document.activeElement)?.blur(); }), { className: 'done' }) : null));
   if (lp) page.append(lp.el);
   else if (live) { paint(); page.append(h('div', { class: 'split' }, ta, md)); } else page.append(ta);

@@ -1419,3 +1419,101 @@ fn repoint_bundle_follows_a_moved_app_container() {
         .unwrap()
         .contains("new-container"));
 }
+
+// ------------------------------------------------------------------ drawings
+/// A drawing block as the interface writes it (ui/ink.js): two strokes, one with pressure.
+/// "FChkCgoU" is x 10, y 20, pressure 50, then +5, +5, +10; "AgIEBA" is x 1, y 1, then +2, +2.
+const DRAWING: &str = "```drawing\nv1 1000 600 0a1b2c3d\nk 6 p FChkCgoU\nb 3 - AgIEBA\n```";
+
+#[test]
+fn drawings_are_stored_in_the_note_kept_in_versions_and_not_searched() {
+    let (d, s) = unlocked();
+    let body = format!("Shopping list\n\n{DRAWING}\n\nmilk");
+    let n = new_note(&s, "Sketch", &body);
+    // stored exactly as drawn, encrypted with the note: nothing in clear on disk
+    assert_eq!(
+        call(&s, "get_note", json!({"id": n})).unwrap()["body"],
+        json!(body)
+    );
+    for e in std::fs::read_dir(d.path().join("vault")).unwrap().flatten() {
+        if e.path().is_file() {
+            let raw = std::fs::read(e.path()).unwrap();
+            assert!(!raw.windows(8).any(|w| w == b"FChkCgoU"), "{:?}", e.path());
+        }
+    }
+    // a changed drawing keeps the earlier one in the note's history
+    let changed = body.replace("b 3 - AgIEBA", "r 12 - AgIEBA");
+    call(&s, "update_note", json!({"id": n, "body": changed})).unwrap();
+    let revs = call(&s, "revisions", json!({"id": n})).unwrap();
+    let rev = revs[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        call(&s, "get_revision", json!({"id": rev})).unwrap()["body"],
+        json!(body)
+    );
+    // search finds the words, not the strokes' encoded points
+    let hits = |q: &str| {
+        call(&s, "search", json!({"query": q}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(hits("milk"), 1);
+    assert_eq!(hits("FChkCgoU"), 0);
+    assert_eq!(hits("0a1b2c3d"), 0);
+}
+
+#[test]
+fn export_turns_drawings_into_svg_files_and_image_links() {
+    let (d, s) = unlocked();
+    new_note(&s, "Sketch", &format!("Before\n\n{DRAWING}\n\nAfter\n"));
+    let out = d.path().join("export");
+    s.dispatch("export_markdown", &json!({}), Some(&out))
+        .unwrap();
+    let md = std::fs::read_to_string(out.join("Sketch.md")).unwrap();
+    assert_eq!(
+        md, "Before\n\n![Drawing](Sketch%20files/Drawing%201.svg)\n\nAfter\n",
+        "Obsidian and other apps open the link"
+    );
+    let svg = std::fs::read_to_string(out.join("Sketch files/Drawing 1.svg")).unwrap();
+    assert!(svg.contains("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 600\""));
+    assert_eq!(svg.matches("<path ").count(), 2);
+    assert!(
+        svg.contains("k 6 p FChkCgoU"),
+        "the strokes are kept in the file's metadata"
+    );
+    // the web version's download is a zip with the same files
+    let n = call(&s, "tree", json!({})).unwrap()["notes"][0]["id"].clone();
+    let r = call(&s, "export_download", json!({"ids": [n]})).unwrap();
+    assert_eq!(r["mime"], json!("application/zip"));
+}
+
+#[test]
+fn handwriting_recognition_is_refused_where_the_device_cannot_do_it() {
+    let (_d, s) = unlocked();
+    assert_eq!(
+        call(&s, "status", json!({})).unwrap()["ink_text"],
+        json!(false)
+    );
+    let e = call(
+        &s,
+        "recognize_ink",
+        json!({"image": "iVBORw0KGgo=", "lang": "en"}),
+    )
+    .unwrap_err();
+    assert_eq!(
+        e.wire(),
+        "handwriting recognition is not available on this device"
+    );
+    // the contract still checks the call first
+    assert_eq!(
+        call(&s, "recognize_ink", json!({})).unwrap_err().wire(),
+        "recognize_ink: image is required"
+    );
+    assert_eq!(
+        call(&s, "recognize_ink", json!({"image": 5}))
+            .unwrap_err()
+            .wire(),
+        "recognize_ink: image must be string"
+    );
+}

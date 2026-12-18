@@ -5,7 +5,7 @@ order: 10
 ---
 # Front end
 
-`ui/` has no framework and no build step: `index.html`, `app.css`, five classic scripts loaded in order (`viz.js` for charts, flowcharts and math; `md.js`; `import.js`, reading exports of other apps, see [Note features](20-note-features.md#import); `api.js`; `quick.js`), then the interface itself as ES modules starting at `main.js`:
+`ui/` has no framework and no build step: `index.html`, `app.css`, six classic scripts loaded in order (`viz.js` for charts, flowcharts and math; `ink.js`, the ` ```drawing ` format and its SVG, see [Drawing](23-drawing.md); `md.js`; `import.js`, reading exports of other apps, see [Note features](20-note-features.md#import); `api.js`; `quick.js`), then the interface itself as ES modules starting at `main.js`:
 
 | Module | What it holds |
 |---|---|
@@ -18,6 +18,8 @@ order: 10
 | `settings.js` | Settings, password and key changes, export |
 | `editor.js` | Editor, toolbar, preview, saving, titles and `[[links]]` |
 | `attachments.js` | Attachments (decrypted only into memory) and note passwords |
+| `draw.js` | The drawing editor (pen with pressure, eraser, select, undo), drawings in the preview, handwriting to text |
+| `live.js` | The phones' live-preview editor |
 | `extras.js` | History, templates and the daily note, quick switcher, graph, import |
 | `main.js` | Sync, activity and idle lock, long press, start-up |
 
@@ -45,7 +47,7 @@ Below 720 px the sidebar is a drawer (**Menu** opens it, tapping beside it or op
 * Block elements: headings, paragraphs, lists (ordered, unordered, task lists), quotes, fenced code, tables, rules.
 * Inline: `**bold**`, `*italic*`, `__bold__`, `_italic_`, `~~strike~~`, `` `code` ``, `++underline++`, `==highlight==`, links.
 * Links only for `http:`, `https:`, `mailto:`; a `mailto:` query (cc, bcc, body) is stripped. Remote and `data:` images are never loaded; they are shown as links.
-* Extras: `#tags` (chips), `[[links]]`, `![](attachment:<id>)` images, ` ```chart ` / ` ```flow ` blocks and `$math$` / `$$` blocks (via `viz.js`). What a tag, link or attachment does is passed in by `editor.js` as `renderMarkdown(text, {image, attachment, tag, wikilink})`; without it they are plain marked text, so `md.js` can never fetch anything by itself. See [Note features](20-note-features.md).
+* Extras: `#tags` (chips), `[[links]]`, `![](attachment:<id>)` images, ` ```chart ` / ` ```flow ` blocks and `$math$` / `$$` blocks (via `viz.js`), ` ```drawing ` blocks (via `ink.js`). What a tag, link, attachment or drawing does is passed in by `editor.js` as `renderMarkdown(text, {image, attachment, tag, wikilink, drawing})`; without it they are plain marked text, so `md.js` can never fetch anything by itself. See [Note features](20-note-features.md).
 * **Work limits**: input shortened above 500,000 characters; lines are hard-wrapped at 4,000; inline text is processed in chunks of 2,000; a per-render regex budget; blockquote depth ≤ 8; tables ≤ 100 columns. This stopped the regular-expression and stack attacks found in the [pentest](14-pentest-report.md).
 
 ## Editor

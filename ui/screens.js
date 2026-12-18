@@ -176,7 +176,7 @@ export function showUnlock(note) {
 /* ---------- main ---------- */
 export async function refreshStatus() {
   const st = await api('status');
-  S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.canPickFile = !!st.can_pick_file; S.deviceQuick = !!st.device_quick; S.deviceQuickKind = st.device_quick_kind || ''; S.mobile = !!st.mobile; document.documentElement.classList.toggle('phone', S.mobile); S.idle = st.idle_lock || 300; S.quick = !!st.quick;
+  S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.canPickFile = !!st.can_pick_file; S.deviceQuick = !!st.device_quick; S.deviceQuickKind = st.device_quick_kind || ''; S.mobile = !!st.mobile; S.inkText = !!st.ink_text; document.documentElement.classList.toggle('phone', S.mobile); S.idle = st.idle_lock || 300; S.quick = !!st.quick;
   S.vaultCustom = !!st.vault_custom; S.vaultLabel = st.vault_label || '';
   if (st.theme) applyTheme(st.theme);
   if (st.language && st.language !== languagePref()) setLanguage(st.language);

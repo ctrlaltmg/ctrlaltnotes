@@ -37,6 +37,8 @@ order: 15
 
 * A **locked note's title** stays visible in the list and to anyone with the vault password; only its text is locked. Forgetting a note password loses that text: the vault password and recovery key do not open it.
 * **Attachments** are separate files, so the cloud sees their (1 KiB-rounded) sizes. GIF and PDF files are stored as they are (their metadata is not removed). JPEG orientation data is removed with the rest of the EXIF block, so a photo taken sideways may show rotated.
+* **Handwriting to text** is on iPhone and iPad only. Android has no recognizer that works without Google's servers, and computers do not have it yet ([why](23-drawing.md#handwriting-to-text)). Drawing itself works everywhere.
+* A drawing is part of its note's text, so a large one makes the note larger (at most about 200 000 characters per drawing), and older app versions show it as a code block.
 * Deleted versions, attachments and notes leave small tombstone files (needed so the deletion syncs).
 * 0.1.0-alpha.1 skips saved versions and attachments as rejected files and drops the new flags if it edits a note: update every device.
 * The math renderer covers a TeX subset; unknown commands are shown as text.

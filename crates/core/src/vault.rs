@@ -1897,8 +1897,11 @@ impl Vault {
             .filter(|o| o.kind == "note" && o.visible())
             .filter(|o| {
                 // a locked note's text is never searched (only its title, which is visible)
+                // a drawing's encoded strokes are not words (crate::ink)
                 o.title.as_deref().unwrap_or("").to_lowercase().contains(&q)
-                    || o.body.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                    || crate::ink::searchable(o.body.as_deref().unwrap_or(""))
+                        .to_lowercase()
+                        .contains(&q)
             })
             .map(NoteEntry::of)
             .collect();
@@ -2067,18 +2070,30 @@ impl Vault {
         dir: Option<&Path>,
         used: &mut HashSet<String>,
     ) -> Result<(String, Option<(String, Vec<(String, Vec<u8>)>)>)> {
-        let mut body = self.export_body(id);
+        // drawings become SVG files beside the note, linked where they were (crate::ink)
+        let (mut body, drawings) = crate::ink::export(&self.export_body(id));
         let atts: Vec<&Obj> = self
             .objs
             .values()
             .filter(|o| o.kind == "file" && !o.deleted && o.parent.as_deref() == Some(id))
             .collect();
-        if atts.is_empty() {
+        if atts.is_empty() && drawings.is_empty() {
             return Ok((body, None));
         }
         let folder = safe_name(&format!("{md_stem} files"), "", dir, used);
         let mut inner: HashSet<String> = HashSet::new();
-        let mut files = Vec::with_capacity(atts.len());
+        let mut files = Vec::with_capacity(atts.len() + drawings.len());
+        for (k, (did, svg)) in drawings.into_iter().enumerate() {
+            let fname = format!(
+                "{}.svg",
+                safe_name(&format!("Drawing {}", k + 1), ".svg", None, &mut inner)
+            );
+            body = body.replace(
+                &format!("](drawing:{did})"),
+                &format!("]({}/{})", url_path(&folder), url_path(&fname)),
+            );
+            files.push((fname, svg.into_bytes()));
+        }
         for a in atts {
             let (stem, ext) = export_file_name(
                 a.name.as_deref().unwrap_or(""),

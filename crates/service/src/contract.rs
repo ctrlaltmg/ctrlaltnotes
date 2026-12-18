@@ -210,6 +210,10 @@ pub const COMMANDS: &[Command] = &[
         &[req("password", Str), opt("label", Str), opt("lang", Str)],
     ),
     c("unlock_quick_device", &[opt("lang", Str)]),
+    // Handwriting to text, on the device only: iPhone and iPad (Apple Vision) answer it in the
+    // app shell; everywhere else it is refused (`status` says `ink_text`). `image` is a PNG
+    // (standard base64) of the strokes; `lang` the UI's language, a hint for recognition.
+    c("recognize_ink", &[req("image", Str), opt("lang", Str)]),
 ];
 
 pub fn find(name: &str) -> Option<&'static Command> {

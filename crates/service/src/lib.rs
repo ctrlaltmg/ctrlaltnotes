@@ -1421,6 +1421,11 @@ impl Service {
             "quick_enroll_device" | "unlock_quick_device" => {
                 Err(ApiError::Bad("not available here".to_string()))
             }
+            // handwriting to text: only the iPhone / iPad app shell answers it, on the device
+            // (app/src/phone.rs); nothing here reads or sends the picture
+            "recognize_ink" => Err(ApiError::Bad(
+                "handwriting recognition is not available on this device".to_string(),
+            )),
             "quick_remove" => {
                 Self::vault_mut(g)?.quick_remove()?;
                 Ok(ok())
@@ -1459,6 +1464,8 @@ impl Service {
             ("sync_label", label),
             ("can_pick", Value::Bool(self.cfg.can_pick_paths)),
             ("mobile", Value::Bool(self.cfg.mobile)),
+            // handwriting to text on this device (the iPhone / iPad app shell sets it)
+            ("ink_text", Value::Bool(false)),
             ("theme", vs(g.theme.name())),
             ("language", vs(g.language)),
             (

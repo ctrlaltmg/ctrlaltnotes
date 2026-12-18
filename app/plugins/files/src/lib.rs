@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! Phones: the sync file (Android and iOS) and, on iOS, the Keychain item behind Face ID / Touch ID
-//! unlock. A phone picker gives a link into another app (Google Drive, iCloud Drive, Files…), not
+//! unlock and handwriting to text (Apple Vision, on the device). A phone picker gives a link into another app (Google Drive, iCloud Drive, Files…), not
 //! a path. This plugin opens that picker, keeps the permission across
 //! restarts, and copies the file to or from a private local copy that the sync engine works on.
 //!
@@ -156,6 +156,24 @@ mod phone {
                 .run_mobile_plugin("quickDelete", A { account })
                 .map_err(|e| e.to_string())?;
             Ok(())
+        }
+        /// iOS: the handwriting in a PNG (standard base64), read by Apple Vision on the device.
+        /// `lang` (en, de, es, fr, pt) is a hint.
+        pub fn recognize_text(&self, image: &str, lang: &str) -> Result<String, String> {
+            #[derive(Serialize)]
+            struct A<'a> {
+                image: &'a str,
+                lang: &'a str,
+            }
+            #[derive(Deserialize)]
+            struct T {
+                text: String,
+            }
+            let r: T = self
+                .0
+                .run_mobile_plugin("recognizeText", A { image, lang })
+                .map_err(|e| e.to_string())?;
+            Ok(r.text)
         }
         /// Give back the lasting permission to the document.
         pub fn release(&self, uri: &str) -> Result<(), String> {

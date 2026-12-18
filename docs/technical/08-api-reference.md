@@ -129,6 +129,12 @@ A selected folder includes everything inside it. An empty `ids` array is an erro
 | `unlock_quick_device` | `lang?` | `{ok}`. Phones only, as above |
 | `quick_remove` | none | `{ok}` |
 
+## Handwriting to text
+
+| Command | Arguments | Result |
+|---|---|---|
+| `recognize_ink` | `image`, `lang?` | `{text}`. iPhone and iPad only: the app shell reads the handwriting in `image` (a PNG of a drawing's strokes, standard base64, at most 12 MB encoded) with Apple Vision on the device; `lang` (`en`, `de`, `es`, `fr`, `pt`) is a hint. Nothing is sent anywhere. Elsewhere `bad`; `status` has `ink_text: true` only where it works |
+
 ## Example
 
 ```bash

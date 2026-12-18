@@ -552,6 +552,37 @@ try:
         expect(page.get_by_label("Title")).to_have_value("Linked")
         check("clicking a note in the graph opens it")
 
+        # ---- drawings: shown as drawn beside the Markdown; a click opens them to draw with the mouse
+        new_note("Sketch", "Before\n\n```drawing\nv1 1000 600 0a1b2c3d\nk 6 p FChkCgoU\nb 3 - AgIEBA\n```\n\nAfter")
+        fig = page.locator("#preview figure.ink")
+        expect(fig).to_have_count(1)
+        check("a drawing shows in the side-by-side preview, stroke for stroke",
+              fig.locator("svg path").count() == 2 and fig.locator("svg").get_attribute("viewBox") == "0 0 1000 600")
+        check("the pen stroke is filled (pressure), the other drawn as a line, colours from classes",
+              fig.locator("path.ink-k").get_attribute("fill") == "currentColor" and fig.locator("path.ink-b").get_attribute("stroke") == "currentColor")
+        check("drawings use no inline styles", fig.locator("[style]").count() == 0)
+        fig.click()
+        expect(page.locator(".ov.draw canvas")).to_be_visible(); page.wait_for_timeout(100)
+        check("no Convert to text on a computer without on-device recognition", page.get_by_role("button", name="Convert to text", exact=True).count() == 0)
+        cb = page.locator(".ov.draw canvas").bounding_box()
+        page.mouse.move(cb["x"] + cb["width"] * 0.5, cb["y"] + cb["height"] * 0.5); page.mouse.down()
+        for k in range(1, 10): page.mouse.move(cb["x"] + cb["width"] * (0.5 + k * 0.03), cb["y"] + cb["height"] * (0.5 + k * 0.02))
+        page.mouse.up()
+        page.keyboard.press("Control+z"); page.keyboard.press("Control+Shift+z")
+        page.locator(".ov.draw .ddone").click()
+        expect(page.locator(".ov.draw")).to_have_count(0)
+        check("a mouse draws on a computer too; the Markdown follows", len(re.findall(r"^[kbrgo] [0-9.]+ [p-] ", ta().input_value(), re.M)) == 3)
+        expect(page.locator("#preview figure.ink svg path")).to_have_count(3)
+        before = ta().input_value()
+        page.get_by_role("button", name="Add a drawing").click()
+        expect(page.locator(".ov.draw canvas")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator(".ov.draw")).to_have_count(0)
+        check("a new drawing closed empty leaves the note as it was", ta().input_value() == before)
+        saved(page)
+        hit = page.evaluate("() => window.CAN.call('search', {query: 'FChkCgoU'}).then(r => r.length)")
+        check("search does not match a drawing's encoded strokes", hit == 0)
+
         # ---- charts, flowcharts, math
         new_note("Charts", "```chart\ntype: bar\ntitle: Sales\nseries: 2025, 2026\nJan: 10, 12\nFeb: 14, 18\nMar: 9, -3\n```\n\n```chart\ntype: pie\nA: 1\nB: 3\n```\n\n```flow\nStart -> Check\nCheck -> Done : yes\nCheck -> Fix : no\nFix -> Check\n```\n\nEnergy $E=mc^2$ costs $5 and $10.\n\n$$\n\\frac{a}{b} + \\sqrt{x}\n$$\n\n```chart\nbad line\n```")
         expect(page.locator("#preview figure.viz-chart")).to_have_count(2)

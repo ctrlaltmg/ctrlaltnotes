@@ -148,7 +148,7 @@ export function liveEditor(body, render, changed, setup) {
     tap = null;
     const t = /** @type {Element} */ (e.target);
     const el = t.closest('.lpb');
-    if (!el || t.closest('a,button,input,label,summary,audio,video')) return;
+    if (!el || t.closest('a,button,input,label,summary,audio,video,figure.ink.edit')) return;   // a drawing opens to draw in
     const j = [...box.children].indexOf(el);
     tap = { j, off: caretOffset(el, text(j), e.clientX, e.clientY), t: Date.now() };
   });
@@ -176,6 +176,15 @@ export function liveEditor(body, render, changed, setup) {
   paint();
   return {
     el: box,
+    /** The whole note as it stands (the block being edited included). */
+    body: () => { if (editing) doc.blocks[editing.i].lines = editing.ta.value.split('\n'); return joinBlocks(doc); },
+    /** Change the whole note's text (a drawing drawn, text added): `fn(body)` gives the new one,
+     * or null for no change. The block being edited is closed first. */
+    update: (fn) => {
+      finish();
+      const v = fn(joinBlocks(doc)); if (v == null) return;
+      doc = splitBlocks(v); caret = -1; tap = null; paint(); changed(v);
+    },
     // the toolbar: the block being edited, or the one where editing last stopped (a picker or
     // the keyboard's Done button ended it), or the end of the note
     current: () => {
