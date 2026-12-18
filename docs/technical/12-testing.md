@@ -30,6 +30,17 @@ order: 12
 
 ## Running
 
+Everyday use goes through one script (tiers, timings and the local-first rule: [Development setup](24-development.md)):
+
+```bash
+scripts/test.sh fast      # format, lint, every Rust test, UI checks (~35 s)
+scripts/test.sh browser   # the browser suites in parallel
+scripts/test.sh full      # the release gate and then the browser suites
+scripts/test.sh mobile    # iPhone/iPad simulator app and Android APK (Mac)
+```
+
+The suites one by one:
+
 ```bash
 cargo test
 pip install playwright && playwright install chromium

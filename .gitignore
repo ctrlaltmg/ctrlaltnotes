@@ -26,3 +26,6 @@ crates/core/tests/fixtures/vaults/fixturegen/Cargo.lock
 # phone projects made by scripts/mobile-project.sh (not kept: the script is the recipe)
 app/gen/android/
 app/gen/apple/
+
+# local test status, logs and artifacts (scripts/status.sh)
+.local/

@@ -1,0 +1,7 @@
+# The Linux build image (scripts/platforms/linux.Dockerfile) sees only what it copies: never the
+# build output, local vaults, keys or anything else in the working copy.
+*
+!tests/requirements.txt
+!rust-toolchain.toml
+!tools/ui-check/package.json
+!tools/ui-check/package-lock.json

@@ -280,7 +280,7 @@ pub fn check_new_password(password: &str) -> Result<()> {
     for w in COMMON {
         // the password is essentially just a common word (optionally repeated / with digits added)
         let repeats = !letters.is_empty()
-            && letters.len() % w.len() == 0
+            && letters.len().is_multiple_of(w.len())
             && letters == w.repeat(letters.len() / w.len());
         let fw = fold_leet(w);
         if core == *w || letters == *w || repeats || folded == fw {

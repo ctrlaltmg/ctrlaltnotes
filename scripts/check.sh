@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 # Release gate: run before every commit and every build you ship. CI runs the same steps.
 # Fails on: formatting drift, any clippy warning, any failing test, any known vulnerability
-# in Cargo.lock, a dependency license that is not AGPL-compatible, a committed secret, a JavaScript
+# in any lockfile, a dependency license that is not AGPL-compatible, a committed secret, a JavaScript
 # syntax error in ui/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -34,6 +34,17 @@ if command -v cargo-deny >/dev/null 2>&1; then
 else
   echo "cargo-deny missing: cargo install cargo-deny --locked" >&2
   exit 1
+fi
+
+step "advisories in the other lockfiles: Python tests, npm tools, fuzzing (OSV)"
+# cargo audit covers Cargo.lock; OSV (Google's open vulnerability database) covers the rest
+if command -v osv-scanner >/dev/null 2>&1; then
+  osv-scanner scan source --lockfile tests/requirements.txt --lockfile tools/ui-check/package-lock.json \
+    --lockfile crates/core/fuzz/Cargo.lock
+else
+  npm audit --prefix tools/ui-check --audit-level=low
+  echo "osv-scanner missing (Python lockfile not scanned): brew install osv-scanner" >&2
+  [ "${CI:-}" = true ] || exit 1
 fi
 
 step "secrets in the working tree (gitleaks)"

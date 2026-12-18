@@ -24,7 +24,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  TAURI_CLI: 2.12.4
+  TAURI_CLI: 2.13.1
 
 jobs:
   analyze:

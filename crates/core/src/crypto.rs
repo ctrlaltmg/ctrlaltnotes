@@ -96,7 +96,7 @@ impl Kdf {
 pub fn random_bytes<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
     // Fail closed: without OS randomness we must never continue.
-    getrandom::getrandom(&mut b).expect("operating-system randomness unavailable");
+    getrandom::fill(&mut b).expect("operating-system randomness unavailable");
     b
 }
 

@@ -123,7 +123,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 26
       - run: for f in ui/*.js ui/lang/*.js; do node --check "$f"; done
       - run: ./scripts/ui-safety.sh
       # Type-check the UI (plain JavaScript with JSDoc): catches a name used but never imported,
@@ -152,8 +152,5 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install --require-hashes --no-deps -r tests/requirements.txt
           .venv/bin/python -m playwright install --with-deps chromium
-      - run: .venv/bin/python tests/e2e_ui.py target/release/ctrlaltnotes-test-host
-      - run: .venv/bin/python tests/e2e_phone.py target/release/ctrlaltnotes-test-host
-      - run: .venv/bin/python tests/import_formats.py target/release/ctrlaltnotes-test-host
-      - run: .venv/bin/python tests/md_features.py
-      - run: .venv/bin/python tests/md_robustness.py
+      # the same command as locally: the five suites in parallel, each with its own vault and port
+      - run: scripts/test.sh browser

@@ -100,9 +100,9 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     page = b.new_page()
     page.set_content("<body></body>")
-    page.add_style_tag(content=(UI / "app.css").read_text())
-    page.add_script_tag(content=(UI / "viz.js").read_text())
-    page.add_script_tag(content=(UI / "md.js").read_text())
+    page.add_style_tag(content=(UI / "app.css").read_text(encoding="utf-8"))
+    page.add_script_tag(content=(UI / "viz.js").read_text(encoding="utf-8"))
+    page.add_script_tag(content=(UI / "md.js").read_text(encoding="utf-8"))
     bad = 0
     for name, md, expr in CASES:
         res = page.evaluate("""([md, expr]) => { try { const d = document.createElement('div'); d.className = 'md';

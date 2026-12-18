@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
+# Refuses a push whose content has not passed scripts/test.sh full here (and, for a v* tag, the
+# alpha gate). The check reads the recorded results; it does not rerun anything.
+set -euo pipefail
+exec "$(git rev-parse --show-toplevel)/scripts/guard.sh" pre-push

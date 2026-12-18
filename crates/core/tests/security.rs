@@ -448,11 +448,13 @@ fn password_policy_follows_nist_800_63b() {
 
 /// RUSTSEC-2026-0650: deeply nested JSON from an untrusted file (a synced `vault.json`, an
 /// imported export, `quick.json`) is refused with an error, never a stack overflow. Run on a
-/// small thread stack so a regression shows up as a crash here, not only in the field.
+/// 1 MiB stack, the smallest any app thread gets (the Windows main thread), so a regression shows
+/// up as a crash here, not only in the field: unbounded recursion over 60,000 levels needs far more,
+/// while the parser's nesting limit fits even with Windows debug-build frames (256 KiB did not).
 #[test]
 fn deeply_nested_json_is_refused_without_stack_overflow() {
     std::thread::Builder::new()
-        .stack_size(256 * 1024)
+        .stack_size(1024 * 1024)
         .spawn(|| {
             for open in ["[", "{\"a\":"] {
                 let deep = open.repeat(60_000 / open.len()); // under the 64 KiB header cap

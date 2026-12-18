@@ -133,6 +133,15 @@ def ios(gen):
         yml.write_text(y)
     if "NSFaceIDUsageDescription" not in plists[0].read_text():
         fail("the Face ID reason is missing")
+    # the launch screen is the app's background (#161615), not the system white, so a cold start
+    # does not flash white before the page paints
+    sb = gen / "apple" / "LaunchScreen.storyboard"
+    t = sb.read_text()
+    dark = '<color key="backgroundColor" red="0.0863" green="0.0863" blue="0.0824" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>'
+    t = t.replace('<color key="backgroundColor" systemColor="systemBackgroundColor"/>', dark)
+    if dark not in t:
+        fail("could not set the launch screen's background")
+    sb.write_text(t)
     # App Store Connect refuses an upload without a privacy manifest that declares the APIs
     # Apple lists as needing a reason (ITMS-91053). The folder is one of the target's sources.
     (plists[0].parent / "PrivacyInfo.xcprivacy").write_text(PRIVACY_MANIFEST)
@@ -144,7 +153,7 @@ def ios(gen):
     build = json.loads((app / "tauri.ios.conf.json").read_text())["bundle"]["iOS"].get("bundleVersion")
     if build != str(code):
         fail(f"bundle > iOS > bundleVersion ({build}) must equal Android's versionCode ({code})")
-    print("ios: resizable, every orientation (the window cover is done by the app), Face ID reason, "
+    print("ios: dark launch screen, resizable, every orientation (the window cover is done by the app), Face ID reason, "
           f"privacy manifest, build number {build}")
 
 

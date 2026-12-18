@@ -194,6 +194,16 @@ try:
         check("tapping an empty note writes in it")
 
         # ---------------------------------------------------------------- drawing
+        def tap_to_edit(block):
+            """Tap a block to edit it. Right after Back closes an overlay, a slow browser (Windows
+            under emulation) can drop a tap without a click: wait for the editor, not a fixed time."""
+            for _ in range(10):
+                block.tap()
+                for _ in range(6):
+                    if ph.locator("textarea.lped").count(): return
+                    ph.wait_for_timeout(50)
+            raise AssertionError("tapping the block never opened the editor")
+
         def canvas_box():
             expect(ph.locator(".ov.draw canvas")).to_be_visible()
             ph.wait_for_timeout(100)
@@ -270,7 +280,7 @@ try:
 
         # a new drawing closed empty leaves nothing behind
         before = sbody()
-        ph.locator(".lpb").first.tap()
+        tap_to_edit(ph.locator(".lpb").first)
         ph.get_by_role("button", name="Add a drawing").click(); canvas_box()
         check("Convert to text is hidden where the device cannot do it", ph.get_by_role("button", name="Convert to text", exact=True).count() == 0)
         ph.locator(".ov.draw .ddone").click()
