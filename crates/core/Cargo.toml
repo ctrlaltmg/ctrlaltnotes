@@ -2,7 +2,7 @@
 name = "ctrlaltnotes-core"
 version = "0.1.0-alpha.5"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.100"
 description = "End-to-end encrypted Markdown notes: vault format v1, sync, bundle"
 license = "AGPL-3.0-only"
 publish = false
@@ -11,14 +11,14 @@ publish = false
 workspace = true
 
 [dependencies]
-# Versions are pinned to the lines whose APIs this code was written against.
-# (argon2 0.6 and chacha20poly1305 0.11 have different APIs: do not bump blindly.)
-argon2 = "0.5.3"
-chacha20poly1305 = "0.10.1"
-hkdf = "0.12"
-sha2 = "0.10"
+# Major versions are bumped on purpose only: the known-answer tests (tests/kat.rs) and the vaults
+# from every release (tests/old_vaults.rs) must pass unchanged on the new version.
+argon2 = "0.6"
+chacha20poly1305 = "0.11"
+hkdf = "0.13"
+sha2 = "0.11"
 zeroize = "1"
-getrandom = "0.2"
+getrandom = "0.4"
 base64 = "0.23"
 hex = "0.4"
 unicode-normalization = "0.1"

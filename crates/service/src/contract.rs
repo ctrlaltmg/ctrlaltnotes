@@ -94,6 +94,8 @@ use Ty::*;
 pub const COMMANDS: &[Command] = &[
     c("status", &[]),
     c("touch", &[]),
+    // the app is about to open a system sheet (picker, biometric prompt): not "leaving"
+    c("system_sheet", &[opt("open", Bool)]),
     c("create_vault", &[req("password", Str)]),
     c("unlock", &[opt("password", Str), opt("recovery", Str)]),
     c("join_vault", &[req("kind", Str), req("password", Str)]),
@@ -183,6 +185,7 @@ pub const COMMANDS: &[Command] = &[
             opt("start_note", Str),
             opt("auto_lock", Int),
             opt("sync_interval", Int),
+            opt("leave_lock", Int),
         ],
     ),
     c("quick_info", &[]),
@@ -207,6 +210,10 @@ pub const COMMANDS: &[Command] = &[
         &[req("password", Str), opt("label", Str), opt("lang", Str)],
     ),
     c("unlock_quick_device", &[opt("lang", Str)]),
+    // Handwriting to text, on the device only: iPhone and iPad (Apple Vision) answer it in the
+    // app shell; everywhere else it is refused (`status` says `ink_text`). `image` is a PNG
+    // (standard base64) of the strokes; `lang` the UI's language, a hint for recognition.
+    c("recognize_ink", &[req("image", Str), opt("lang", Str)]),
 ];
 
 pub fn find(name: &str) -> Option<&'static Command> {

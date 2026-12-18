@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: password strength and generation, new-password fields. */
-import { MIN_PW, h, toast } from './core.js';
+import { MIN_PW, S, h, toast } from './core.js';
 import { tr } from './i18n.js';
 
 /* ---------- passwords ---------- */
@@ -19,7 +19,7 @@ export function generate(len) {   // uniform rejection sampling over a CSPRNG
 }
 /* A "new password" form block shared by create + change-password: two fields, meter, generator. */
 export function newPasswordFields(onChange) {
-  const pw = h('input', { type: 'password', autocomplete: 'new-password', placeholder: tr('Choose a password ({n}+ characters)', { n: MIN_PW }), 'aria-label': tr('New password'), autofocus: true });
+  const pw = h('input', { type: 'password', autocomplete: 'new-password', placeholder: tr('Choose a password ({n}+ characters)', { n: MIN_PW }), 'aria-label': tr('New password'), autofocus: !S.mobile });
   const pw2 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: tr('Repeat password'), 'aria-label': tr('Repeat password') });
   const bar = h('i'); const meter = h('div', { class: 'meter' }, bar);
   const hint = h('div', { class: 'hint' });

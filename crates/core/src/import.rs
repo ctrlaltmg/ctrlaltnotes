@@ -230,7 +230,7 @@ fn links_and_refs(body: &str, dir: &[String]) -> (String, Vec<(String, String)>)
             let embed = rest.find("![[");
             let link = rest.find("](");
             match (embed, link) {
-                (Some(e), l) if l.map_or(true, |l| e < l) => {
+                (Some(e), l) if l.is_none_or(|l| e < l) => {
                     let after = &rest[e + 3..];
                     if let Some(end) = after.find("]]") {
                         let inner = &after[..end];

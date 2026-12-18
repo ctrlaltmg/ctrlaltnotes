@@ -37,6 +37,8 @@ order: 15
 
 * A **locked note's title** stays visible in the list and to anyone with the vault password; only its text is locked. Forgetting a note password loses that text: the vault password and recovery key do not open it.
 * **Attachments** are separate files, so the cloud sees their (1 KiB-rounded) sizes. GIF and PDF files are stored as they are (their metadata is not removed). JPEG orientation data is removed with the rest of the EXIF block, so a photo taken sideways may show rotated.
+* **Handwriting to text** is on iPhone and iPad only. Android has no recognizer that works without Google's servers, and computers do not have it yet ([why](23-drawing.md#handwriting-to-text)). Drawing itself works everywhere.
+* A drawing is part of its note's text, so a large one makes the note larger (at most about 200 000 characters per drawing), and older app versions show it as a code block.
 * Deleted versions, attachments and notes leave small tombstone files (needed so the deletion syncs).
 * 0.1.0-alpha.1 skips saved versions and attachments as rejected files and drops the new flags if it edits a note: update every device.
 * The math renderer covers a TeX subset; unknown commands are shown as text.
@@ -47,7 +49,7 @@ order: 15
 
 ## Platform notes
 
-* **Security-key unlock in the Mac app window** may be refused by Apple's WebKit for unsigned apps; the password and recovery key always work. Signing the Mac app (see [Building](11-building.md#signed-releases-no-security-warning-on-install)) is expected to fix this.
+* **Security-key unlock in the Mac app window** may be refused by Apple's WebKit for unsigned apps; the password and recovery key always work. Signing the Mac app (see [Building](11-building.md#official-releases-and-verifying-a-download)) is expected to fix this.
 * **Windows and Linux** desktop builds are produced by CI but have had less day-to-day use than the macOS app.
 * **Phones:** the Android app is signed with the project's key in every release but is not in Google Play, so Play Protect may warn before installing it. The iPhone and iPad app is not distributed yet (it needs TestFlight); CI only builds it for the simulator. On phones:
   * **sync on phones uses a single sync file** (`.canb`, picked with the system's file picker, for example in Google Drive or iCloud Drive), not a folder: computers that share with the phone use Settings → Sync → File…. Each sync copies the whole file in and, if it changed, out again, so a large vault uses more data than on a computer;

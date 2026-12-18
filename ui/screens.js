@@ -48,7 +48,7 @@ export function showCreate(note) {
     f.node, go, err,
     (S.canPick || S.canPickFile) ? h('button', { type: 'button', class: 'link', onclick: () => showJoin() }, tr('I already have a vault in my cloud storage')) : null,
     vaultSwitcher(err));
-  $app.append(h('div', { class: 'lock' }, form)); f.focus();
+  $app.append(h('div', { class: 'lock' }, form)); if (!S.mobile) f.focus();
 }
 
 export function showRecovery(key, next, title) {
@@ -67,7 +67,7 @@ export function showRecovery(key, next, title) {
 export function showJoin(note) {
   S.view = 'join'; wipe();
   const err = h('div', { class: 'err', role: 'alert' }, note || '');
-  const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: tr('Vault password'), 'aria-label': tr('Vault password'), autofocus: true });
+  const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: tr('Vault password'), 'aria-label': tr('Vault password'), autofocus: !S.mobile });
   const go = async (kind) => {
     err.textContent = '';
     try { let p = pw.value; await A('join_vault', { kind, password: p }); pw.value = ''; await showMain(); await offerQuick(p); p = ''; }
@@ -82,7 +82,7 @@ export function showJoin(note) {
       h('button', { type: 'button', class: 'go', onclick: () => go('bundle') }, tr('Choose file…')))
       : h('button', { type: 'button', class: 'go', onclick: () => go('bundle') }, tr('Choose file…')),
     err, h('button', { type: 'button', class: 'link', onclick: () => showCreate() }, tr('Back')))));
-  pw.focus();
+  if (!S.mobile) pw.focus();
 }
 
 /* Right after creating or opening a vault on a phone: unlock it with a fingerprint or face from
@@ -142,7 +142,7 @@ export function showUnlock(note) {
   S.view = 'unlock'; wipe();
   let useRec = false;
   const err = h('div', { class: 'err', role: 'alert' }, note || '');
-  const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: tr('Password'), 'aria-label': tr('Password'), autofocus: true });
+  const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: tr('Password'), 'aria-label': tr('Password'), autofocus: !S.mobile });
   const alt = h('button', { type: 'button', class: 'alt' }, tr('Use recovery key'));
   alt.addEventListener('click', () => { useRec = !useRec; pw.type = useRec ? 'text' : 'password'; pw.placeholder = useRec ? tr('Recovery key') : tr('Password'); pw.setAttribute('aria-label', pw.placeholder); pw.value = ''; alt.textContent = useRec ? tr('Use password') : tr('Use recovery key'); pw.focus(); });
   const failMsg = (e) => (e.code === 'throttled' ? tr('Too many attempts. Wait {n}s.', { n: e.retry }) : null);
@@ -158,20 +158,25 @@ export function showUnlock(note) {
   api('status').then((st) => {
     S.deviceQuick = !!st.device_quick; S.deviceQuickKind = st.device_quick_kind || '';
     if (S.deviceQuick) key.textContent = bioUnlock();
-    if (st.quick && (S.deviceQuick || window.CANQuick.supported())) { key.hidden = false; if (S.deviceQuick) key.click(); }
+    if (st.quick && (S.deviceQuick || window.CANQuick.supported())) {
+      key.hidden = false;
+      // phones ask for the face or fingerprint at once, but only with the app in front
+      if (S.deviceQuick) { if (S.away) S.pendingBio = () => { if (S.view === 'unlock') key.click(); }; else key.click(); }
+    }
   }).catch(() => {});
   const form = h('form', { onsubmit: async (ev) => {
     ev.preventDefault(); err.textContent = '';
     try { await A('unlock', useRec ? { recovery: pw.value } : { password: pw.value }); pw.value = ''; await showMain(); }
     catch (e) { pw.value = ''; err.textContent = failMsg(e) || tr('Could not unlock.'); }
   } }, brand(), pw, h('button', { class: 'go', type: 'submit' }, tr('Unlock')), key, err, alt, vaultSwitcher(err));
-  $app.append(h('div', { class: 'lock' }, form)); pw.focus();
+  $app.append(h('div', { class: 'lock' }, form));
+  if (!S.mobile) pw.focus();                       // phones: iOS would then ignore the tap that opens the keyboard
 }
 
 /* ---------- main ---------- */
 export async function refreshStatus() {
   const st = await api('status');
-  S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.canPickFile = !!st.can_pick_file; S.deviceQuick = !!st.device_quick; S.deviceQuickKind = st.device_quick_kind || ''; S.mobile = !!st.mobile; S.idle = st.idle_lock || 300; S.quick = !!st.quick;
+  S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.canPickFile = !!st.can_pick_file; S.deviceQuick = !!st.device_quick; S.deviceQuickKind = st.device_quick_kind || ''; S.mobile = !!st.mobile; S.inkText = !!st.ink_text; document.documentElement.classList.toggle('phone', S.mobile); S.idle = st.idle_lock || 300; S.quick = !!st.quick;
   S.vaultCustom = !!st.vault_custom; S.vaultLabel = st.vault_label || '';
   if (st.theme) applyTheme(st.theme);
   if (st.language && st.language !== languagePref()) setLanguage(st.language);

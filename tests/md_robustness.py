@@ -2,12 +2,13 @@
 # SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 """Pentest regression (F-08, F-17): the Markdown renderer must stay fast and must not throw on
 adversarial notes. Runs md.js in headless Chromium: python3 tests/md_robustness.py"""
+import os
 import pathlib, sys, time
 from playwright.sync_api import sync_playwright
 
 UI = pathlib.Path(__file__).resolve().parent.parent / "ui"
-SRC = (UI / "md.js").read_text()
-VIZ = (UI / "viz.js").read_text()   # charts, flowcharts, math
+SRC = (UI / "md.js").read_text(encoding="utf-8")
+VIZ = (UI / "viz.js").read_text(encoding="utf-8")   # charts, flowcharts, math
 CASES = {
     "heading_spaces_hash": "#" + " " * 20000 + "x" + "#" * 20000 + " ",
     "heading_hash_space_mix": "# " + "# " * 20000 + "x",
@@ -39,7 +40,10 @@ CASES = {
     "flow_chain": "```flow\n" + " -> ".join("x%d" % i for i in range(5000)) + "\n```",
     "attachment_refs": "![a](attachment:" + "0" * 32 + ") " * 20000,
 }
-BUDGET_MS = 4000
+# Catches renderers that blow up on hostile input (seconds even on a fast machine). Emulated build
+# machines (the Windows VM and the Linux container on Apple silicon run x86_64 under emulation, about
+# 10x slower) set CAN_SLOW_FACTOR; real hardware and CI keep the plain budget.
+BUDGET_MS = 4000 * float(os.environ.get("CAN_SLOW_FACTOR", "1"))
 
 with sync_playwright() as p:
     b = p.chromium.launch()

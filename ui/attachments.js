@@ -36,16 +36,21 @@ export async function saveAttachment(id, name) {
   } catch (e) { if (e.code !== 'cancelled') toast(e.message); }
 }
 export const MAX_ATTACH = 4 * 1024 * 1024;
-export async function attachFiles(files, ta) {
+/* `at` is the editor's textarea, or a function giving the one to insert into when a file is
+ * ready (the phone editor may be editing another block by then). */
+export async function attachFiles(files, at) {
   if (!S.note) return;
+  const note = S.note.id;
   for (const f of files.slice(0, 20)) {
     if (f.size > MAX_ATTACH) { toast(tr('“{name}” is larger than 4 MB.', { name: f.name })); continue; }
     try {
       setStatus(tr('Encrypting {name}…', { name: f.name }));
       const data = b64url(new Uint8Array(await f.arrayBuffer()));
-      const r = await A('add_attachment', { note: S.note.id, name: f.name || tr('pasted image'), data });
+      const r = await A('add_attachment', { note, name: f.name || tr('pasted image'), data });
       const label = (r.name || 'file').replace(/[[\]()]/g, '');
       const md = (r.mime.startsWith('image/') ? '![' + label + ']' : '[' + label + ']') + '(attachment:' + r.id + ')';
+      if (!S.note || S.note.id !== note) return;          // another note is open now
+      const ta = typeof at === 'function' ? at() : at;
       const before = ta.value.slice(0, ta.selectionStart);
       const sep = before === '' || before.endsWith('\n') ? '' : '\n';      // always on a line of its own
       edit(ta, insertAt(sep + md + '\n'));       // edit() fires 'input': saved and previewed like typing

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
-// What the classic scripts (api.js, md.js, viz.js, import.js, quick.js) put on `window` for the
+// What the classic scripts (api.js, md.js, viz.js, ink.js, import.js, quick.js) put on `window` for the
 // interface modules, and the error shape the service returns.
 
 /** An error from the service (made by api.js): `code` is `locked`, `throttled`, `cancelled` or `error`. */
@@ -24,6 +24,7 @@ interface Window {
   renderMarkdown(src: string, opts?: Record<string, unknown>): DocumentFragment;
   safeHref(href: string): string | null;
   CANViz: Record<string, (...a: any[]) => any>;
+  CANInk: any;
   CANImport: Record<string, (...a: any[]) => any>;
   CANQuick: {
     supported(): boolean;

@@ -4,6 +4,11 @@ members = ["crates/core", "crates/service", "crates/test-host", "app", "app/plug
 # Plain `cargo test` / `cargo build` skip the desktop shell; build it with `cargo tauri build`.
 default-members = ["crates/core", "crates/service", "crates/test-host"]
 
+# Debug builds (scripts/test.sh fast, cargo tauri dev) optimise dependencies only: Argon2id and the
+# ciphers run at near-release speed while our own crates still compile quickly with full debug info.
+[profile.dev.package."*"]
+opt-level = 3
+
 [profile.release]
 lto = true
 codegen-units = 1

@@ -9,7 +9,7 @@
  * alignment, block quotes and callouts (> [!NOTE]), fenced (``` or ~~~) and indented code,
  * horizontal rules and footnotes ([^1]).
  * Extras: #tags, [[wiki links]], images attached to the note (`attachment:<id>`), ```chart and
- * ```flow blocks and $math$ (drawn by viz.js). What a tag, link or attachment does is decided
+ * ```flow blocks and $math$ (drawn by viz.js), ```drawing blocks (ink.js). What a tag, link or attachment does is decided
  * by the caller through `opts` (see render()); without it they are shown as plain marked text. */
 (function (root) {
   'use strict';
@@ -205,7 +205,8 @@
   }
 
   /* opts (all optional): image(id, alt) and attachment(id, label) for files stored in the note,
-   * tag(name) and wikilink(title, label) build the clickable nodes. */
+   * tag(name) and wikilink(title, label) build the clickable nodes; drawing(code) shows a
+   * ```drawing block (ink.js's view() without it). */
   function render(src, qd, opts) {
     if (typeof qd === 'object' && qd) { opts = qd; qd = 0; }
     qd = qd || 0;
@@ -244,6 +245,10 @@
         while (i < lines.length && !close.test(lines[i])) buf.push(lines[i++]);
         i++;
         const lang = m[2].toLowerCase(), V = root.CANViz;
+        if (lang === 'drawing' && root.CANInk && vizLeft > 0) {         // a drawing (ink.js): its strokes, as drawn
+          vizLeft--; const code = buf.join('\n');
+          frag.appendChild(O.drawing ? O.drawing(code) : root.CANInk.view(code)); continue;
+        }
         if (V && vizLeft > 0 && (lang === 'chart' || lang === 'flow' || lang === 'math')) {
           vizLeft--; const code = buf.join('\n').slice(0, 20000);
           frag.appendChild(lang === 'chart' ? V.chart(code) : lang === 'flow' ? V.flow(code) : V.math(code, true)); continue;

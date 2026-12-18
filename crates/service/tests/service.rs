@@ -1258,6 +1258,128 @@ fn events_carry_no_note_content_and_a_user_lock_sends_none() {
     assert_eq!(got.lock().unwrap().len(), 3, "no listener, no events");
 }
 
+// ------------------------------------------------------------ phones: lock when leaving the app
+
+fn phone() -> (tempfile::TempDir, Arc<Service>) {
+    let d = tempdir().unwrap();
+    let mut c = desktop_cfg(d.path());
+    c.can_pick_paths = false;
+    c.mobile = true;
+    let s = Service::new(c);
+    call(&s, "create_vault", json!({"password": PW})).unwrap();
+    (d, s)
+}
+
+fn names(got: &Arc<std::sync::Mutex<Vec<(String, Value)>>>) -> Vec<String> {
+    got.lock().unwrap().iter().map(|(n, _)| n.clone()).collect()
+}
+
+#[test]
+fn a_phone_locks_by_default_when_the_app_leaves_the_screen() {
+    let (_d, s) = phone();
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(st["settings"]["leave_lock"], json!(0), "at once on a phone");
+    let got = listen(&s);
+    s.app_backgrounded();
+    s.app_foregrounded();
+    assert_eq!(names(&got), ["background", "locked", "foreground"]);
+    assert_eq!(got.lock().unwrap()[1].1, json!({"reason": "away"}));
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+}
+
+#[test]
+fn leaving_gives_the_page_a_moment_to_save_then_locks_while_away() {
+    let (_d, s) = phone();
+    let got = listen(&s);
+    s.app_backgrounded();
+    s.tick();
+    assert!(call(&s, "status", json!({})).unwrap()["unlocked"] == json!(true));
+    s.pretend_away(Duration::from_secs(10));
+    s.tick();
+    assert_eq!(names(&got), ["background", "locked"]);
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+}
+
+#[test]
+fn a_computer_does_not_lock_on_leaving_unless_asked() {
+    let (_d, s) = unlocked();
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(st["settings"]["leave_lock"], json!(-1), "off on a computer");
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(3600));
+    s.app_foregrounded();
+    assert!(call(&s, "tree", json!({})).is_ok());
+}
+
+#[test]
+fn the_leave_lock_setting_is_checked_kept_and_honoured() {
+    let (d, s) = phone();
+    for bad in [45, -2, 7200] {
+        assert!(
+            call(&s, "set_settings", json!({"leave_lock": bad})).is_err(),
+            "{bad}"
+        );
+    }
+    call(&s, "set_settings", json!({"leave_lock": 60})).unwrap();
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(30));
+    s.app_foregrounded();
+    assert!(call(&s, "tree", json!({})).is_ok(), "back within a minute");
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(90));
+    s.app_foregrounded();
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+    // kept across a restart
+    drop(s);
+    let mut c = desktop_cfg(d.path());
+    c.mobile = true;
+    let s = Service::new(c);
+    call(&s, "unlock", json!({"password": PW})).unwrap();
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(st["settings"]["leave_lock"], json!(60));
+    call(&s, "set_settings", json!({"leave_lock": -1})).unwrap();
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(3600));
+    s.app_foregrounded();
+    assert!(call(&s, "tree", json!({})).is_ok(), "off");
+}
+
+#[test]
+fn the_apps_own_picker_or_face_id_prompt_is_not_leaving() {
+    let (_d, s) = phone();
+    call(&s, "system_sheet", json!({"open": true})).unwrap();
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(120));
+    s.tick();
+    s.app_foregrounded();
+    assert!(
+        call(&s, "tree", json!({})).is_ok(),
+        "choosing a file is not leaving"
+    );
+    // coming back closed the sheet: the next trip counts
+    s.app_backgrounded();
+    s.app_foregrounded();
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+    // and a "picker" left open for a long time still locks
+    call(&s, "unlock", json!({"password": PW})).unwrap();
+    call(&s, "system_sheet", json!({})).unwrap();
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(3600));
+    s.app_foregrounded();
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+}
+
+#[test]
+fn unlocking_during_a_trip_away_does_not_lock_again_on_return() {
+    // iOS: the Face ID sheet makes the app "resign active" while the vault is being unlocked
+    let (_d, s) = phone();
+    call(&s, "lock", json!({})).unwrap();
+    s.app_backgrounded();
+    call(&s, "unlock", json!({"password": PW})).unwrap();
+    s.app_foregrounded();
+    assert!(call(&s, "tree", json!({})).is_ok());
+}
+
 // ------------------------------------------------------------ phones: the private copy moves
 
 #[test]
@@ -1296,4 +1418,102 @@ fn repoint_bundle_follows_a_moved_app_container() {
     assert!(!std::fs::read_to_string(d.path().join("settings.json"))
         .unwrap()
         .contains("new-container"));
+}
+
+// ------------------------------------------------------------------ drawings
+/// A drawing block as the interface writes it (ui/ink.js): two strokes, one with pressure.
+/// "FChkCgoU" is x 10, y 20, pressure 50, then +5, +5, +10; "AgIEBA" is x 1, y 1, then +2, +2.
+const DRAWING: &str = "```drawing\nv1 1000 600 0a1b2c3d\nk 6 p FChkCgoU\nb 3 - AgIEBA\n```";
+
+#[test]
+fn drawings_are_stored_in_the_note_kept_in_versions_and_not_searched() {
+    let (d, s) = unlocked();
+    let body = format!("Shopping list\n\n{DRAWING}\n\nmilk");
+    let n = new_note(&s, "Sketch", &body);
+    // stored exactly as drawn, encrypted with the note: nothing in clear on disk
+    assert_eq!(
+        call(&s, "get_note", json!({"id": n})).unwrap()["body"],
+        json!(body)
+    );
+    for e in std::fs::read_dir(d.path().join("vault")).unwrap().flatten() {
+        if e.path().is_file() {
+            let raw = std::fs::read(e.path()).unwrap();
+            assert!(!raw.windows(8).any(|w| w == b"FChkCgoU"), "{:?}", e.path());
+        }
+    }
+    // a changed drawing keeps the earlier one in the note's history
+    let changed = body.replace("b 3 - AgIEBA", "r 12 - AgIEBA");
+    call(&s, "update_note", json!({"id": n, "body": changed})).unwrap();
+    let revs = call(&s, "revisions", json!({"id": n})).unwrap();
+    let rev = revs[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        call(&s, "get_revision", json!({"id": rev})).unwrap()["body"],
+        json!(body)
+    );
+    // search finds the words, not the strokes' encoded points
+    let hits = |q: &str| {
+        call(&s, "search", json!({"query": q}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(hits("milk"), 1);
+    assert_eq!(hits("FChkCgoU"), 0);
+    assert_eq!(hits("0a1b2c3d"), 0);
+}
+
+#[test]
+fn export_turns_drawings_into_svg_files_and_image_links() {
+    let (d, s) = unlocked();
+    new_note(&s, "Sketch", &format!("Before\n\n{DRAWING}\n\nAfter\n"));
+    let out = d.path().join("export");
+    s.dispatch("export_markdown", &json!({}), Some(&out))
+        .unwrap();
+    let md = std::fs::read_to_string(out.join("Sketch.md")).unwrap();
+    assert_eq!(
+        md, "Before\n\n![Drawing](Sketch%20files/Drawing%201.svg)\n\nAfter\n",
+        "Obsidian and other apps open the link"
+    );
+    let svg = std::fs::read_to_string(out.join("Sketch files/Drawing 1.svg")).unwrap();
+    assert!(svg.contains("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 600\""));
+    assert_eq!(svg.matches("<path ").count(), 2);
+    assert!(
+        svg.contains("k 6 p FChkCgoU"),
+        "the strokes are kept in the file's metadata"
+    );
+    // the web version's download is a zip with the same files
+    let n = call(&s, "tree", json!({})).unwrap()["notes"][0]["id"].clone();
+    let r = call(&s, "export_download", json!({"ids": [n]})).unwrap();
+    assert_eq!(r["mime"], json!("application/zip"));
+}
+
+#[test]
+fn handwriting_recognition_is_refused_where_the_device_cannot_do_it() {
+    let (_d, s) = unlocked();
+    assert_eq!(
+        call(&s, "status", json!({})).unwrap()["ink_text"],
+        json!(false)
+    );
+    let e = call(
+        &s,
+        "recognize_ink",
+        json!({"image": "iVBORw0KGgo=", "lang": "en"}),
+    )
+    .unwrap_err();
+    assert_eq!(
+        e.wire(),
+        "handwriting recognition is not available on this device"
+    );
+    // the contract still checks the call first
+    assert_eq!(
+        call(&s, "recognize_ink", json!({})).unwrap_err().wire(),
+        "recognize_ink: image is required"
+    );
+    assert_eq!(
+        call(&s, "recognize_ink", json!({"image": 5}))
+            .unwrap_err()
+            .wire(),
+        "recognize_ink: image must be string"
+    );
 }

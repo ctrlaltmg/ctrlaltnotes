@@ -16,7 +16,8 @@
         "height": 720,
         "minWidth": 420,
         "minHeight": 480,
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "backgroundColor": "#161615"
       }
     ],
     "security": {
@@ -27,6 +28,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "CtrlAltNotes",
+    "homepage": "https://ctrlaltnotes.com",
+    "copyright": "Copyright © 2026 CtrlAltNotes contributors",
+    "license": "AGPL-3.0-only",
     "category": "Productivity",
     "shortDescription": "End-to-end encrypted Markdown notes",
     "icon": [
@@ -37,11 +42,49 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "minimumSystemVersion": "11.0"
+      "minimumSystemVersion": "11.0",
+      "dmg": {
+        "background": "installer/dmg-background.tiff",
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        },
+        "appPosition": {
+          "x": 180,
+          "y": 180
+        },
+        "applicationFolderPosition": {
+          "x": 480,
+          "y": 180
+        }
+      }
     },
     "windows": {
       "webviewInstallMode": {
         "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "installer/nsis-header.bmp",
+        "sidebarImage": "installer/nsis-sidebar.bmp",
+        "languages": [
+          "English",
+          "Portuguese",
+          "Spanish",
+          "French",
+          "German"
+        ],
+        "customLanguageFiles": {
+          "English": "installer/nsis/English.nsh",
+          "Portuguese": "installer/nsis/Portuguese.nsh",
+          "Spanish": "installer/nsis/Spanish.nsh",
+          "French": "installer/nsis/French.nsh",
+          "German": "installer/nsis/German.nsh"
+        },
+        "displayLanguageSelector": true,
+        "installerHooks": "installer/nsis/hooks.nsh"
       }
     },
     "longDescription": "Private, end-to-end encrypted Markdown notes. No account, no telemetry, no servers.",

@@ -30,7 +30,7 @@ Architecture in depth: [`docs/technical/01-overview.md`](docs/technical/01-overv
 ## Development setup
 
 ```bash
-# Rust (stable, 1.80+): https://rustup.rs
+# Rust: https://rustup.rs (the exact version in rust-toolchain.toml installs itself)
 cargo install cargo-audit cargo-deny --locked
 brew install gitleaks            # or see https://github.com/gitleaks/gitleaks
 git clone https://github.com/ctrlaltmg/ctrlaltnotes.git && cd ctrlaltnotes

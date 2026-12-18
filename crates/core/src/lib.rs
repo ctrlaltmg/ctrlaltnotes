@@ -14,6 +14,7 @@ pub mod crypto;
 pub mod error;
 pub mod fsutil;
 pub mod import;
+pub mod ink;
 pub mod json;
 pub mod knowledge;
 pub mod media;

@@ -1,0 +1,4 @@
+# cargo-mutants (scripts/test.sh mutants): change the code on purpose and check a test fails.
+# A surviving mutant is a line the tests run but never really check.
+exclude_globs = ["crates/core/fuzz/**", "crates/core/tests/fixtures/**"]
+timeout_multiplier = 3.0

@@ -16,7 +16,7 @@ Service::dispatch(cmd: &str, args: &Value, host_path: Option<&Path>) -> Result<V
 
 Every call is first checked against the **command contract** (`crates/service/src/contract.rs`): the command must exist, every argument must be one it takes, required ones must be present and each must have its declared type (`string`, `id` = 32 hex characters, `boolean`, `integer`, `id[]`, `string[]`, `{path,text}[]`; an optional argument may be `null`). Anything else is refused with `bad_request` (unknown command: `not_found`) before the command runs; each command's own checks (lengths, ranges, existence) still follow. Tests keep the contract in step with the dispatcher, with every call the interface makes and with this page. `save_attachment` also takes an optional `name`, used only by the desktop app as the file name suggested in its save dialog.
 
-Commands other than `status`, `touch`, `create_vault`, `unlock`, `unlock_quick`, `unlock_quick_device`, `join_vault`, `quick_info` need an **unlocked** vault and otherwise fail with `locked`.
+Commands other than `status`, `touch`, `system_sheet`, `create_vault`, `unlock`, `unlock_quick`, `unlock_quick_device`, `join_vault`, `quick_info` need an **unlocked** vault and otherwise fail with `locked`.
 
 ## Errors
 
@@ -35,6 +35,7 @@ HTTP status codes: 200, 400 (bad request), 401 (token), 403 (host/origin), 404, 
 |---|---|---|
 | `status` | none | `{exists, unlocked, sync, sync_label, can_pick, mobile, theme, language, vault_custom, vault_label, idle_lock, quick, settings}` (`mobile` = running on a phone) |
 | `touch` | none | `{ok}`; resets the idle timer |
+| `system_sheet` | `open?` (bool, default `true`) | `{ok}`; phones: the app is about to open its own system sheet (a file picker, the fingerprint or Face ID prompt), so the trip away from the screen it may cause does not count as leaving the app (up to 15 minutes). Coming back to the front, or `open: false`, closes it |
 | `create_vault` | `password` | `{recovery_key}`; applies the [password policy](05-password-policy.md) |
 | `unlock` | `password` **or** `recovery` | `{ok}` |
 | `unlock_quick` | `secret` (b64url, 32 bytes) | `{ok}` |
@@ -107,7 +108,7 @@ See [Note features](20-note-features.md). Every `id` / `note` argument must be a
 
 `set_language` takes `language` = `"system"` (default: the operating system's language, English if the app has no translation for it), `"en"`, `"pt"`, `"es"`, `"fr"` or `"de"`. Allowed while locked; stored app-wide next to the theme. `status.language` reports it.
 
-`set_settings` accepts any of: `auto_sync` (bool), `sync_interval` (15–3600), `live_preview` (bool), `toolbar` (bool), `daily_note` (bool: show the **Today** button), `start_note` (`"blank"` or `"last"`), `auto_lock` (seconds: `0` = never, otherwise 60–7200). Defaults: `true`, `60`, `true`, `true`, `true`, `"blank"`, the host's idle limit (300 s). `status.settings.auto_lock` and `status.idle_lock` report the effective value; `0` means never. With `start_note = "last"` the UI opens the most recently modified note after unlocking. `status.settings` returns the current values.
+`set_settings` accepts any of: `auto_sync` (bool), `sync_interval` (15–3600), `live_preview` (bool), `toolbar` (bool), `daily_note` (bool: show the **Today** button), `start_note` (`"blank"` or `"last"`), `auto_lock` (seconds: `0` = never, otherwise 60–7200), `leave_lock` (lock when the app leaves the screen: `-1` = off, `0` = at once, or `30`, `60`, `300` seconds away). Defaults: `true`, `60`, `true`, `true`, `true`, `"blank"`, the host's idle limit (300 s), at once on a phone and off on a computer (computers lock when the window closes and after `auto_lock`). With "at once" the vault locks as soon as the app is back in front, or after 3 s away, which leaves the page time to save. `status.settings.auto_lock` and `status.idle_lock` report the effective value; `0` means never. With `start_note = "last"` the UI opens the most recently modified note after unlocking. `status.settings` returns the current values.
 
 ## Export
 
@@ -127,6 +128,12 @@ A selected folder includes everything inside it. An empty `ids` array is an erro
 | `quick_enroll_device` | `password`, `label?`, `lang?` | `{ok}`. Phones only: the app shell asks for a fingerprint or face and keeps the secret in the Android Keystore or the iOS Keychain; `lang` (`en`, `de`, `es`, `fr`, `pt`) picks the system prompt's words; elsewhere `bad` |
 | `unlock_quick_device` | `lang?` | `{ok}`. Phones only, as above |
 | `quick_remove` | none | `{ok}` |
+
+## Handwriting to text
+
+| Command | Arguments | Result |
+|---|---|---|
+| `recognize_ink` | `image`, `lang?` | `{text}`. iPhone and iPad only: the app shell reads the handwriting in `image` (a PNG of a drawing's strokes, standard base64, at most 12 MB encoded) with Apple Vision on the device; `lang` (`en`, `de`, `es`, `fr`, `pt`) is a hint. Nothing is sent anywhere. Elsewhere `bad`; `status` has `ink_text: true` only where it works |
 
 ## Example
 

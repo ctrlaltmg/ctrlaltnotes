@@ -19,7 +19,8 @@ order: 12
 | Vaults from every release | `crates/core/tests/old_vaults.rs`, `crates/core/tests/fixtures/vaults/` | A sample vault written by each released version's own code (built from its tag: folders, Unicode notes, saved versions, an attachment, pinned/favourite/archived/trashed and locked notes) opens with today's code by password and by recovery key, every item reads back exactly, and it can be edited and reopened. A folder is added for every release and never regenerated |
 | Service | `crates/service/tests/service.rs` | Command validation, throttling (including note passwords), settings, quick unlock, export, locked-state refusals, every new command |
 | Test host | `crates/test-host/tests/http.rs` | 16 raw-socket tests: headers, token, Host/Origin, smuggling, limits, slowloris, IPv6 bind |
-| Browser end-to-end | `tests/e2e_ui.py` (CI job `browser suites`, like the three below) | 157 checks of the real UI against the real server binary, including a phone-size touch screen (drawer, long press, toolbar, field text size) and languages (system default, switching, kept) (Playwright, WebAuthn virtual authenticator), including every note feature and that no attachment name, image or location data reaches the disk unencrypted |
+| Browser end-to-end | `tests/e2e_ui.py` (CI job `browser suites`, like the three below) | 185 checks of the real UI against the real server binary, including drawings (shown as drawn beside the Markdown, drawing with the mouse, search skipping the strokes), a phone-size touch screen (drawer, long press, toolbar, field text size) and languages (system default, switching, kept) (Playwright, WebAuthn virtual authenticator), including every note feature and that no attachment name, image or location data reaches the disk unencrypted |
+| Phone app | `tests/e2e_phone.py` (CI job `browser suites`) | the test host with `--phone` in a phone-size touch screen, real touches through Chromium: the live-preview editor (blocks formatted, only the tapped one as Markdown, the note kept byte for byte, tasks tick in place, writing at the end), the formatting bar on the keyboard and Done, swiping the sidebar open and closed (flick, springing back, vertical scrolling never opens it), the “Lock when leaving the app” setting, and drawing (finger and pen with pressure, palm rejection, eraser, undo, Back keeps it, an empty new drawing is removed; on an iPad, Convert to text with a stand-in for the device's recognizer) |
 | Import from other apps | `tests/import_formats.py` | 34 checks: realistic sample exports of Notion, Evernote, Google Keep, Obsidian, Day One, Bear, Simplenote, Standard Notes, Drafts, HTML and a OneNote exporter go through the real UI; notes, folders, headings, tags, links and attachments are checked in the vault; zip bombs, ZIP64, `../` paths, broken zips and broken `.enex` files are handled; scripts in imported HTML never run; nothing reaches the disk unencrypted |
 | Markdown features | `tests/md_features.py` | 78 checks: every Markdown construct (headings, emphasis, escapes, links and autolinks, nested and numbered lists, tasks, tables, quotes, callouts, code, footnotes), every chart type and option, every flowchart shape and arrow, and the math commands render to the right structure; all of it together has no inline style, script, loaded image or unsafe link |
 | Markdown robustness | `tests/md_robustness.py` | 28 adversarial notes (also tags, links, math, charts and flowcharts) and 500 seeded random documents mixing every syntax render quickly and never throw, with no inline style, script, image, event attribute or unsafe link; no image is loaded without the app's resolver; charts have no inline styles or scripts |
@@ -28,6 +29,17 @@ order: 12
 | Fuzzing | `crates/core/fuzz/` (`cargo fuzz`, 14 targets, including `merge3`) | Vault header, `.can` objects, decrypted-object validation and round trip (`object_json`), seal/open round trip, padding, bundle files, password and base64 input, import parsers (`import_file`), photo metadata removal (`media_clean`), tag and link parsing (`tags_and_links`), the security-key file (`quick_file`), the ZIP export writer (`zip_export`, whose output must match its entries), attachment parts and the sealed earlier keys (`chunk_and_keys`): no panic, no wrong result on any bytes. CI workflow `fuzz`: 2 min per target on changes, 10 min weekly |
 
 ## Running
+
+Everyday use goes through one script (tiers, timings and the local-first rule: [Development setup](24-development.md)):
+
+```bash
+scripts/test.sh fast      # format, lint, every Rust test, UI checks (~35 s)
+scripts/test.sh browser   # the browser suites in parallel
+scripts/test.sh full      # the release gate and then the browser suites
+scripts/test.sh mobile    # iPhone/iPad simulator app and Android APK (Mac)
+```
+
+The suites one by one:
 
 ```bash
 cargo test

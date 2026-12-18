@@ -47,7 +47,7 @@ pub fn set_request_deadline_ms(ms: u64) {
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
 img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-const STATIC_FILES: [(&str, &[u8], &str); 28] = [
+const STATIC_FILES: [(&str, &[u8], &str); 31] = [
     (
         "/",
         include_bytes!("../../../ui/index.html"),
@@ -149,6 +149,21 @@ const STATIC_FILES: [(&str, &[u8], &str); 28] = [
         "text/javascript; charset=utf-8",
     ),
     (
+        "/ink.js",
+        include_bytes!("../../../ui/ink.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/draw.js",
+        include_bytes!("../../../ui/draw.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/live.js",
+        include_bytes!("../../../ui/live.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
         "/attachments.js",
         include_bytes!("../../../ui/attachments.js"),
         "text/javascript; charset=utf-8",
@@ -197,6 +212,8 @@ pub struct WebConfig {
     pub port: u16,
     pub idle_lock: Duration,
     pub kdf: Option<ctrlaltnotes_core::KdfParams>,
+    /// Act as the phone app (its editor, settings and lock on leaving) in a narrow browser.
+    pub phone: bool,
 }
 
 pub struct Running {
@@ -255,6 +272,7 @@ pub fn start(cfg: WebConfig) -> std::io::Result<Running> {
     sc.sync_override = cfg.sync;
     sc.idle_lock = cfg.idle_lock;
     sc.kdf = cfg.kdf;
+    sc.mobile = cfg.phone;
     let service = Service::new(sc);
 
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, cfg.port)))?;

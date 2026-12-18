@@ -12,12 +12,17 @@
 // after Face ID or Touch ID with the faces or fingers enrolled when it was saved
 // (.biometryCurrentSet: adding one makes the item unreadable). The passcode is not accepted
 // instead.
+//
+// Handwriting to text: Apple Vision's text recognition (VNRecognizeTextRequest, which reads
+// handwriting) on a picture of a drawing's strokes. It runs on the device; nothing is sent
+// anywhere, and the picture is only held in memory for the call.
 import Foundation
 import LocalAuthentication
 import Security
 import Tauri
 import UIKit
 import UniformTypeIdentifiers
+import Vision
 import WebKit
 
 struct PickArgs: Decodable {
@@ -47,6 +52,11 @@ struct OpenArgs: Decodable {
 
 struct AccountArgs: Decodable {
   let account: String
+}
+
+struct InkArgs: Decodable {
+  let image: String
+  let lang: String?
 }
 
 private let maxBytes = 1024 * 1024 * 1024  // same cap as the sync engine
@@ -296,6 +306,52 @@ class FilesPlugin: Plugin, UIDocumentPickerDelegate {
     ]
     SecItemDelete(q as CFDictionary)
     invoke.resolve([:])
+  }
+}
+
+extension FilesPlugin {
+  // ---- handwriting to text (on the device)
+
+  @objc public func recognizeText(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(InkArgs.self)
+    guard args.image.utf8.count <= 12 * 1024 * 1024,
+      let data = Data(base64Encoded: args.image),
+      let picture = UIImage(data: data)?.cgImage
+    else {
+      invoke.reject("not a picture", code: "invalid")
+      return
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let req = VNRecognizeTextRequest()
+      req.recognitionLevel = .accurate  // the level that reads handwriting
+      req.usesLanguageCorrection = true
+      let langs = ["en": "en-US", "de": "de-DE", "es": "es-ES", "fr": "fr-FR", "pt": "pt-BR"]
+      if let l = args.lang.flatMap({ langs[$0] }) {
+        req.recognitionLanguages = l == "en-US" ? [l] : [l, "en-US"]
+      }
+      do {
+        try VNImageRequestHandler(cgImage: picture, options: [:]).perform([req])
+      } catch {
+        invoke.reject("could not read the handwriting", code: "failed")
+        return
+      }
+      // top to bottom (Vision's y grows upwards); pieces on the same line, left to right
+      let found = (req.results ?? []).compactMap { o -> (CGRect, String)? in
+        guard let t = o.topCandidates(1).first?.string else { return nil }
+        return (o.boundingBox, t)
+      }.sorted { $0.0.midY > $1.0.midY }
+      var lines: [[(CGRect, String)]] = []
+      for f in found {
+        if let last = lines.last?.first, abs(last.0.midY - f.0.midY) < min(last.0.height, f.0.height) / 2 {
+          lines[lines.count - 1].append(f)
+        } else {
+          lines.append([f])
+        }
+      }
+      let text = lines.map { $0.sorted { $0.0.minX < $1.0.minX }.map { $0.1 }.joined(separator: " ") }
+        .joined(separator: "\n")
+      invoke.resolve(["text": text])
+    }
   }
 }
 

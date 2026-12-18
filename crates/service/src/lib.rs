@@ -281,7 +281,22 @@ pub struct Settings {
     /// Idle time in seconds before the vault locks itself: `0` = never, otherwise 60..=7200.
     /// `None` = not chosen yet, use the host's default (`Config::idle_lock`).
     pub auto_lock: Option<u64>,
+    /// Phones: lock when the app leaves the screen (another app, the home screen, the app
+    /// switcher): `-1` = off, `0` = at once, otherwise after this many seconds away.
+    /// `None` = not chosen yet: at once on a phone, off on a computer.
+    pub leave_lock: Option<i64>,
 }
+
+/// Accepted values of [`Settings::leave_lock`] in seconds (`-1` = off, `0` = at once).
+pub const LEAVE_LOCK_VALUES: [i64; 5] = [-1, 0, 30, 60, 300];
+
+/// A trip away that started while the app itself had a system sheet open (a file picker,
+/// the fingerprint or Face ID prompt) is not "leaving the app", up to this long.
+const SHEET_TRIP_MAX: Duration = Duration::from_secs(900);
+
+/// Leaving with "at once" still gives the page this long to save the note being typed before
+/// the vault locks while the app is away (it always locks on the way back).
+const LEAVE_SAVE_TIME: Duration = Duration::from_secs(3);
 
 /// Accepted range of [`Settings::auto_lock`] in seconds (besides `0` = never).
 pub const AUTO_LOCK_RANGE: std::ops::RangeInclusive<i64> = 60..=7200;
@@ -299,6 +314,7 @@ impl Default for Settings {
             daily_note: true,
             start_note: "blank".to_string(),
             auto_lock: None,
+            leave_lock: None,
         }
     }
 }
@@ -325,6 +341,27 @@ struct Inner {
     sync: Option<SyncTarget>,
     /// A sync is between its phases (reading the sync folder runs without this lock).
     syncing: bool,
+    /// Phones: since when the app has been away from the screen (`None` = in front).
+    away: Option<Away>,
+    /// The app opened a system sheet (picker, biometric prompt) that may take the screen.
+    sheet: bool,
+}
+
+/// A trip away from the screen, on both clocks (see `Inner::last`).
+struct Away {
+    since: Instant,
+    wall: SystemTime,
+    /// Started while one of the app's own system sheets was open.
+    excused: bool,
+}
+
+impl Away {
+    fn longer_than(&self, limit: Duration) -> bool {
+        self.since.elapsed() >= limit
+            || SystemTime::now()
+                .duration_since(self.wall)
+                .is_ok_and(|d| d >= limit)
+    }
 }
 
 /// Clears `Inner::syncing` however the sync ends.
@@ -346,7 +383,7 @@ pub struct Service {
 }
 
 /// Receives events pushed to the UI: `(name, data)`. Names and data are fixed by the service
-/// and never carry note content: `locked` {reason: "idle" | "user" | "app"}, `background`,
+/// and never carry note content: `locked` {reason: "idle" | "away" | "user" | "app"}, `background`,
 /// `foreground`.
 pub type EventSink = Box<dyn Fn(&str, Value) + Send + Sync>;
 
@@ -400,6 +437,8 @@ impl Service {
                 note_locked_until: None,
                 sync,
                 syncing: false,
+                away: None,
+                sheet: false,
             }),
             events: Mutex::new(None),
         });
@@ -430,14 +469,48 @@ impl Service {
                 None => Some(self.cfg.idle_lock),
             };
             if g.vault.is_some() && limit.is_some_and(|l| g.idle_longer_than(l)) {
-                Self::wipe(&mut g)
+                Some("idle")
+            } else if self.away_too_long(&g, LEAVE_SAVE_TIME) {
+                Some("away")
             } else {
-                false
+                None
             }
+            .filter(|_| Self::wipe(&mut g))
         };
-        if locked {
-            self.emit("locked", serde_json::json!({ "reason": "idle" }));
+        if let Some(reason) = locked {
+            self.emit("locked", serde_json::json!({ "reason": reason }));
         }
+    }
+
+    /// Phones: seconds away after which the vault locks (`None` = never), from the setting or
+    /// the default (at once on a phone, off on a computer).
+    fn leave_limit(&self, st: &Settings) -> Option<Duration> {
+        let n = st
+            .leave_lock
+            .unwrap_or(if self.cfg.mobile { 0 } else { -1 });
+        u64::try_from(n).ok().map(Duration::from_secs)
+    }
+
+    /// An open vault whose app has been away from the screen for longer than the setting
+    /// allows (never less than `floor`). A trip that started while the app's own picker or
+    /// biometric prompt was open counts only after [`SHEET_TRIP_MAX`].
+    fn away_too_long(&self, g: &Inner, floor: Duration) -> bool {
+        let (Some(away), Some(limit)) = (g.away.as_ref(), self.leave_limit(&g.settings)) else {
+            return false;
+        };
+        let limit = if away.excused {
+            SHEET_TRIP_MAX
+        } else {
+            limit.max(floor)
+        };
+        g.vault.is_some() && away.longer_than(limit)
+    }
+
+    /// The app is about to open a system sheet of its own (a file picker, a fingerprint or
+    /// Face ID prompt) that can take the screen: leaving for it is not leaving the app.
+    /// `false` when it is closed (coming back to the front closes it too).
+    pub fn system_sheet(&self, open: bool) {
+        self.lock_inner().sheet = open;
     }
 
     /// Lock immediately (window closed, app quitting).
@@ -468,6 +541,14 @@ impl Service {
         g.last_wall = g.last_wall.checked_sub(ago).unwrap_or(g.last_wall);
     }
 
+    /// Tests: make the current trip away from the screen look `ago` longer (wall clock only).
+    #[doc(hidden)]
+    pub fn pretend_away(&self, ago: Duration) {
+        if let Some(a) = self.lock_inner().away.as_mut() {
+            a.wall = a.wall.checked_sub(ago).unwrap_or(a.wall);
+        }
+    }
+
     /// Where UI events go from now on (replaces any earlier listener; `None` stops them).
     pub fn set_event_sink(&self, sink: Option<EventSink>) {
         *self.events.lock().unwrap_or_else(|e| e.into_inner()) = sink;
@@ -487,12 +568,34 @@ impl Service {
     /// The app went to the background (phones: another app or the home screen). The UI
     /// saves, covers the note and syncs; time keeps counting toward the idle lock.
     pub fn app_backgrounded(&self) {
+        {
+            let mut g = self.lock_inner();
+            if g.away.is_none() {
+                let excused = g.sheet;
+                g.away = Some(Away {
+                    since: Instant::now(),
+                    wall: SystemTime::now(),
+                    excused,
+                });
+            }
+        }
         self.emit("background", Value::Object(Map::new()));
     }
 
     /// The app is in front again. A vault idle for longer than the limit meanwhile is locked
     /// now, before the UI shows anything (the watchdog may not have run while suspended).
+    /// With "lock when leaving the app" on, a trip away longer than the setting locks too.
     pub fn app_foregrounded(&self) {
+        let left = {
+            let mut g = self.lock_inner();
+            let gone = self.away_too_long(&g, Duration::ZERO) && Self::wipe(&mut g);
+            g.away = None;
+            g.sheet = false;
+            gone
+        };
+        if left {
+            self.emit("locked", serde_json::json!({ "reason": "away" }));
+        }
         self.tick();
         self.emit("foreground", Value::Object(Map::new()));
     }
@@ -565,6 +668,8 @@ impl Service {
         // the trash empties itself after 30 days; a failure here must not block unlocking
         let _ = v.purge_trash(ctrlaltnotes_core::vault::now_ms());
         g.vault = Some(v);
+        // unlocked by someone in front of the app: a trip away before it no longer counts
+        g.away = None;
     }
 
     /// Note passwords get their own back-off (3 free tries, then 1 s, 2 s, 4 s … up to 5 min).
@@ -741,6 +846,10 @@ impl Service {
         match cmd {
             "status" => Ok(self.status(g)),
             "touch" => Ok(ok()),
+            "system_sheet" => {
+                g.sheet = a.get("open") != Some(&Value::Bool(false));
+                Ok(ok())
+            }
 
             "create_vault" => {
                 if Self::vault_exists(g) {
@@ -1263,6 +1372,13 @@ impl Service {
                             }
                             st.sync_interval = n as u64;
                         }
+                        ("leave_lock", n) => {
+                            let n = n.as_i64().ok_or_else(bad)?;
+                            if !LEAVE_LOCK_VALUES.contains(&n) {
+                                return Err(bad());
+                            }
+                            st.leave_lock = Some(n);
+                        }
                         _ => return Err(bad()),
                     }
                 }
@@ -1305,6 +1421,11 @@ impl Service {
             "quick_enroll_device" | "unlock_quick_device" => {
                 Err(ApiError::Bad("not available here".to_string()))
             }
+            // handwriting to text: only the iPhone / iPad app shell answers it, on the device
+            // (app/src/phone.rs); nothing here reads or sends the picture
+            "recognize_ink" => Err(ApiError::Bad(
+                "handwriting recognition is not available on this device".to_string(),
+            )),
             "quick_remove" => {
                 Self::vault_mut(g)?.quick_remove()?;
                 Ok(ok())
@@ -1343,6 +1464,8 @@ impl Service {
             ("sync_label", label),
             ("can_pick", Value::Bool(self.cfg.can_pick_paths)),
             ("mobile", Value::Bool(self.cfg.mobile)),
+            // handwriting to text on this device (the iPhone / iPad app shell sets it)
+            ("ink_text", Value::Bool(false)),
             ("theme", vs(g.theme.name())),
             ("language", vs(g.language)),
             (
@@ -1370,7 +1493,11 @@ impl Service {
             ),
             (
                 "settings",
-                settings_value(&g.settings, self.cfg.idle_lock.as_secs().max(1)),
+                settings_value(
+                    &g.settings,
+                    self.cfg.idle_lock.as_secs().max(1),
+                    if self.cfg.mobile { 0 } else { -1 },
+                ),
             ),
         ])
     }
@@ -1553,7 +1680,7 @@ pub fn to_json(v: &Value) -> String {
 }
 
 // ------------------------------------------------------------ settings persistence
-fn settings_value(st: &Settings, default_lock_secs: u64) -> Value {
+fn settings_value(st: &Settings, default_lock_secs: u64, default_leave: i64) -> Value {
     obj(vec![
         ("auto_sync", Value::Bool(st.auto_sync)),
         ("sync_interval", num(st.sync_interval as i64)),
@@ -1565,6 +1692,7 @@ fn settings_value(st: &Settings, default_lock_secs: u64) -> Value {
             "auto_lock",
             num(st.auto_lock.unwrap_or(default_lock_secs) as i64),
         ),
+        ("leave_lock", num(st.leave_lock.unwrap_or(default_leave))),
     ])
 }
 
@@ -1606,6 +1734,11 @@ fn load_settings(path: &Path) -> (Option<SyncTarget>, Settings) {
             st.sync_interval = n as u64;
         }
     }
+    if let Some(n) = m.get("leave_lock").and_then(|n| n.as_i64()) {
+        if LEAVE_LOCK_VALUES.contains(&n) {
+            st.leave_lock = Some(n);
+        }
+    }
     let target = (|| {
         let kind = SyncKind::parse(m.get("sync_kind")?.as_str()?)?;
         let p = m.get("sync_path")?.as_str()?;
@@ -1638,6 +1771,9 @@ fn save_settings(path: &Path, t: Option<&SyncTarget>, st: &Settings) -> Result<(
     m.insert("start_note".to_string(), vs(&st.start_note));
     if let Some(n) = st.auto_lock {
         m.insert("auto_lock".to_string(), num(n as i64));
+    }
+    if let Some(n) = st.leave_lock {
+        m.insert("leave_lock".to_string(), num(n));
     }
     write_atomic(path, &canonical(&Value::Object(m)))?;
     Ok(())

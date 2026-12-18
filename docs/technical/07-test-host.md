@@ -25,6 +25,7 @@ It refuses to start without `CTRLALTNOTES_TEST_HOST=1` and a `--vault`, and it n
 | `--sync-file <FILE>` | Single-file (bundle) sync target |
 | `--port <N>` | Fixed port (default: random free port) |
 | `--idle-lock <SECS>` | Auto-lock after this many idle seconds (default 300, minimum 10) |
+| `--phone` | Act as the phone app: its live-preview editor, keyboard formatting bar and phone settings (used by `tests/e2e_phone.py`) |
 
 The vault password is **never** a command-line argument; it is created in the page. Preferences are stored next to the vault folder.
 
