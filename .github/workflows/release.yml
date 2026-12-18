@@ -77,12 +77,16 @@ jobs:
       - name: Tests (release mode) before building anything
         run: cargo test --workspace --exclude ctrlaltnotes-desktop --exclude tauri-plugin-can-files --release --locked
       - name: Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
+        # exact version: the Windows installer's texts (app/installer/nsis/*.nsh) are made from this
+        # version's own (scripts/nsis-languages.py); scripts/check.sh fails if the two drift apart
+        run: cargo install tauri-cli --version "2.13.1" --locked
       - name: Desktop app (macOS, Linux)
         if: runner.os != 'Windows'
         shell: bash
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
+          # lay out the disk image window (background, icon places) on CI too; Tauri skips it when CI=true
+          TAURI_BUNDLER_DMG_IGNORE_CI: ${{ runner.os == 'macOS' }}
           SIGN_MAC: ${{ runner.os == 'macOS' && vars.APPLE_TEAM_ID != '' }}
           CAN_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           CAN_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
