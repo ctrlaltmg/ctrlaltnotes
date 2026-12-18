@@ -168,7 +168,8 @@ system may warn the first time you open it.
 Official releases are built only by the project's release workflow on GitHub
 (`.github/workflows/release.yml`), from a signed tag, after the tests pass on macOS, Windows and
 Linux; never on a laptop. Each release has `SHA256SUMS`, a CycloneDX SBOM and a build-provenance
-attestation for every file. To check a download:
+attestation for every file; who signs what, and who approves each release, is in the
+[code signing policy](https://ctrlaltnotes.com/code-signing-policy). To check a download:
 
 ```bash
 shasum -a 256 -c SHA256SUMS --ignore-missing                          # the file is the one released
