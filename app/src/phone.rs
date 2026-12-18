@@ -357,6 +357,23 @@ fn device_slot(svc: &Service) -> Result<Option<String>, ApiError> {
         .ok_or_else(|| bad("invalid input"))
 }
 
+/// While alive, the app's own system sheet (picker, biometric prompt) is open: the system
+/// may count that as leaving the app, which must not lock the vault.
+struct Sheet<'a>(&'a Service);
+
+impl<'a> Sheet<'a> {
+    fn open(svc: &'a Service) -> Self {
+        svc.system_sheet(true);
+        Sheet(svc)
+    }
+}
+
+impl Drop for Sheet<'_> {
+    fn drop(&mut self) {
+        self.0.system_sheet(false);
+    }
+}
+
 fn enroll(app: &AppHandle, svc: &Service, args: &Value) -> Result<Value, ApiError> {
     let password = args
         .get("password")
@@ -371,10 +388,12 @@ fn enroll(app: &AppHandle, svc: &Service, args: &Value) -> Result<Value, ApiErro
     }
     let old = device_slot(svc).ok().flatten();
     let secret = Zeroizing::new(b64e(&random_bytes::<32>()));
+    let sheet = Sheet::open(svc);
     let cred = bio::seal(app, &secret, &words(args)).map_err(|e| match e {
         BioErr::Cancelled => ApiError::Cancelled,
         BioErr::Failed => bad("fingerprint or face unlock could not be set up on this device"),
     })?;
+    drop(sheet);
     let a = json!({
         "password": password,
         "secret": secret.as_str(),
@@ -433,11 +452,13 @@ fn pick_sync_file(
     let create = cmd == "set_sync" && args.get("create").and_then(Value::as_bool) == Some(true);
     let lock = app.state::<SyncLock>();
     let _guard = lock.0.lock().unwrap_or_else(|e| e.into_inner());
+    let sheet = Sheet::open(svc);
     let picked = app
         .can_files()
         .pick(create, COPY_NAME)
         .map_err(|_| bad("could not open the file picker"))?
         .ok_or(ApiError::Cancelled)?;
+    drop(sheet);
     let previous = load_link(app);
     let give_back = |p: &Picked| {
         if previous.as_ref().map(|x| &x.uri) != Some(&p.uri) {

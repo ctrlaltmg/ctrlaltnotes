@@ -153,6 +153,7 @@ jobs:
           .venv/bin/pip install --require-hashes --no-deps -r tests/requirements.txt
           .venv/bin/python -m playwright install --with-deps chromium
       - run: .venv/bin/python tests/e2e_ui.py target/release/ctrlaltnotes-test-host
+      - run: .venv/bin/python tests/e2e_phone.py target/release/ctrlaltnotes-test-host
       - run: .venv/bin/python tests/import_formats.py target/release/ctrlaltnotes-test-host
       - run: .venv/bin/python tests/md_features.py
       - run: .venv/bin/python tests/md_robustness.py

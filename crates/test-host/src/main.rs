@@ -22,6 +22,7 @@ OPTIONS:
     --sync-file <FILE>    single-file sync target (bundle)
     --port <N>            fixed port (default: random free port)
     --idle-lock <SECS>    auto-lock after this many idle seconds (default 300)
+    --phone               act as the phone app (its editor and settings)
     -h, --help            show this help
 ";
 
@@ -41,6 +42,7 @@ fn main() {
     let mut sync: Option<SyncTarget> = None;
     let mut port = 0u16;
     let mut idle = 300u64;
+    let mut phone = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut val = |name: &str| {
@@ -74,6 +76,7 @@ fn main() {
                     fail("--idle-lock must be at least 10 seconds");
                 }
             }
+            "--phone" => phone = true,
             "-h" | "--help" => {
                 print!("{HELP}");
                 return;
@@ -88,6 +91,7 @@ fn main() {
         port,
         idle_lock: Duration::from_secs(idle),
         kdf: None,
+        phone,
     }) {
         Ok(r) => r,
         Err(e) => fail(&format!("could not start the server: {e}")),

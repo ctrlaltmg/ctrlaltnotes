@@ -10,7 +10,7 @@ export const $app = document.getElementById('app');
 export const MIN_PW = 15;
 export const S = { tree: null, sel: null, note: null, open: new Set(), preview: false, q: '', nav: false,
             sync: null, syncLabel: '', canPick: false, canPickFile: false, deviceQuick: false, deviceQuickKind: '', mobile: false, idle: 300, quick: false, theme: 'dark', vaultCustom: false, vaultLabel: '',
-            set: { auto_sync: true, sync_interval: 60, live_preview: true, toolbar: true, daily_note: true, start_note: 'blank', auto_lock: 300 },
+            set: { auto_sync: true, sync_interval: 60, live_preview: true, toolbar: true, daily_note: true, start_note: 'blank', auto_lock: 300, leave_lock: -1 }, away: false, pendingBio: null,
             timer: null, dirty: false, view: '', syncing: false, syncTimer: null, lastEdit: 0,
             side: 'tree', tag: '', blobs: new Map() };
 

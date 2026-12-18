@@ -25,7 +25,7 @@ The page subscribes once with `events(onEvent: Channel)`, a channel to the app's
 
 | Event | When | UI |
 |---|---|---|
-| `locked` {reason: `idle` or `app`} | the idle lock fired, or the window closed | wipes the screen, shows the lock screen |
+| `locked` {reason: `idle`, `away` or `app`} | the idle lock fired, the phone app was away from the screen longer than “Lock when leaving the app” allows, or the window closed | wipes the screen, shows the lock screen |
 | `background` | phones: another app or the home screen came to the front | covers the window, saves, syncs |
 | `foreground` | phones: back in front (after the idle check below) | uncovers, syncs |
 

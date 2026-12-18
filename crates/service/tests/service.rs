@@ -1258,6 +1258,128 @@ fn events_carry_no_note_content_and_a_user_lock_sends_none() {
     assert_eq!(got.lock().unwrap().len(), 3, "no listener, no events");
 }
 
+// ------------------------------------------------------------ phones: lock when leaving the app
+
+fn phone() -> (tempfile::TempDir, Arc<Service>) {
+    let d = tempdir().unwrap();
+    let mut c = desktop_cfg(d.path());
+    c.can_pick_paths = false;
+    c.mobile = true;
+    let s = Service::new(c);
+    call(&s, "create_vault", json!({"password": PW})).unwrap();
+    (d, s)
+}
+
+fn names(got: &Arc<std::sync::Mutex<Vec<(String, Value)>>>) -> Vec<String> {
+    got.lock().unwrap().iter().map(|(n, _)| n.clone()).collect()
+}
+
+#[test]
+fn a_phone_locks_by_default_when_the_app_leaves_the_screen() {
+    let (_d, s) = phone();
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(st["settings"]["leave_lock"], json!(0), "at once on a phone");
+    let got = listen(&s);
+    s.app_backgrounded();
+    s.app_foregrounded();
+    assert_eq!(names(&got), ["background", "locked", "foreground"]);
+    assert_eq!(got.lock().unwrap()[1].1, json!({"reason": "away"}));
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+}
+
+#[test]
+fn leaving_gives_the_page_a_moment_to_save_then_locks_while_away() {
+    let (_d, s) = phone();
+    let got = listen(&s);
+    s.app_backgrounded();
+    s.tick();
+    assert!(call(&s, "status", json!({})).unwrap()["unlocked"] == json!(true));
+    s.pretend_away(Duration::from_secs(10));
+    s.tick();
+    assert_eq!(names(&got), ["background", "locked"]);
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+}
+
+#[test]
+fn a_computer_does_not_lock_on_leaving_unless_asked() {
+    let (_d, s) = unlocked();
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(st["settings"]["leave_lock"], json!(-1), "off on a computer");
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(3600));
+    s.app_foregrounded();
+    assert!(call(&s, "tree", json!({})).is_ok());
+}
+
+#[test]
+fn the_leave_lock_setting_is_checked_kept_and_honoured() {
+    let (d, s) = phone();
+    for bad in [45, -2, 7200] {
+        assert!(
+            call(&s, "set_settings", json!({"leave_lock": bad})).is_err(),
+            "{bad}"
+        );
+    }
+    call(&s, "set_settings", json!({"leave_lock": 60})).unwrap();
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(30));
+    s.app_foregrounded();
+    assert!(call(&s, "tree", json!({})).is_ok(), "back within a minute");
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(90));
+    s.app_foregrounded();
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+    // kept across a restart
+    drop(s);
+    let mut c = desktop_cfg(d.path());
+    c.mobile = true;
+    let s = Service::new(c);
+    call(&s, "unlock", json!({"password": PW})).unwrap();
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(st["settings"]["leave_lock"], json!(60));
+    call(&s, "set_settings", json!({"leave_lock": -1})).unwrap();
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(3600));
+    s.app_foregrounded();
+    assert!(call(&s, "tree", json!({})).is_ok(), "off");
+}
+
+#[test]
+fn the_apps_own_picker_or_face_id_prompt_is_not_leaving() {
+    let (_d, s) = phone();
+    call(&s, "system_sheet", json!({"open": true})).unwrap();
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(120));
+    s.tick();
+    s.app_foregrounded();
+    assert!(
+        call(&s, "tree", json!({})).is_ok(),
+        "choosing a file is not leaving"
+    );
+    // coming back closed the sheet: the next trip counts
+    s.app_backgrounded();
+    s.app_foregrounded();
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+    // and a "picker" left open for a long time still locks
+    call(&s, "unlock", json!({"password": PW})).unwrap();
+    call(&s, "system_sheet", json!({})).unwrap();
+    s.app_backgrounded();
+    s.pretend_away(Duration::from_secs(3600));
+    s.app_foregrounded();
+    assert_eq!(call(&s, "tree", json!({})).unwrap_err(), ApiError::Locked);
+}
+
+#[test]
+fn unlocking_during_a_trip_away_does_not_lock_again_on_return() {
+    // iOS: the Face ID sheet makes the app "resign active" while the vault is being unlocked
+    let (_d, s) = phone();
+    call(&s, "lock", json!({})).unwrap();
+    s.app_backgrounded();
+    call(&s, "unlock", json!({"password": PW})).unwrap();
+    s.app_foregrounded();
+    assert!(call(&s, "tree", json!({})).is_ok());
+}
+
 // ------------------------------------------------------------ phones: the private copy moves
 
 #[test]

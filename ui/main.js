@@ -6,7 +6,8 @@ import { flush, renderDoc, setStatus, togglePreview } from './editor.js';
 import { openSwitcher } from './extras.js';
 import { tr } from './i18n.js';
 import { loadTree, route, showUnlock } from './screens.js';
-import { draw, renderTree, toggleSide } from './sidebar.js';
+import { closeMenus } from './menus.js';
+import { draw, renderTree, setNav, toggleSide } from './sidebar.js';
 
 setOnLocked(() => showUnlock());
 
@@ -86,9 +87,9 @@ export function activity() {
 /* Backend auto-lock (or lock elsewhere) -> clear the screen promptly. The app is told at once
  * (event); the test host is asked every 3 s. The app still checks every 30 s, in case an event
  * was missed. */
-function lockedElsewhere() { if (S.view === 'main') { wipe(); showUnlock(tr('Locked after inactivity.')); } }
-const pushed = window.CAN.onEvent((ev) => {
-  if (ev === 'locked') lockedElsewhere();
+function lockedElsewhere(reason) { if (S.view === 'main') { wipe(); showUnlock(reason === 'away' ? '' : tr('Locked after inactivity.')); } }
+const pushed = window.CAN.onEvent((ev, data) => {
+  if (ev === 'locked') lockedElsewhere(data.reason);
   else if (ev === 'background') leaving();
   else if (ev === 'foreground') back();
 });
@@ -103,15 +104,53 @@ setInterval(async () => {
  * if the vault was idle too long) and sync. */
 function cover(on) { document.documentElement.classList.toggle('covered', on); }
 async function leaving() {
-  cover(true);
+  cover(true); S.away = true;
   if (S.view !== 'main') return;
   await flush();
   if (S.sync && S.set.auto_sync) doSync(true);
 }
 function back() {
-  cover(false);
+  cover(false); S.away = false;
+  const bio = S.pendingBio; S.pendingBio = null; if (bio) bio();   // Face ID waits until the app is in front
   if (S.view === 'main' && S.sync && S.set.auto_sync) doSync(true);
 }
+/* Phones: the formatting bar and sheets ride on the keyboard. --kb is how
+ * much of the screen the keyboard covers (iOS keeps the page full height under it). */
+const root = document.documentElement;
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const kb = () => root.style.setProperty('--kb', Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) + 'px');
+  vv.addEventListener('resize', kb); vv.addEventListener('scroll', kb);
+}
+const writing = () => !!(/** @type {Element | null} */ (document.activeElement))?.closest?.('.doc textarea');
+document.addEventListener('focusin', () => root.classList.toggle('typing', writing()));
+// `blur` while capturing: the phone editor removes a block's field as it loses focus, and a
+// detached field's `focusout` never reaches the document
+document.addEventListener('blur', () => setTimeout(() => root.classList.toggle('typing', writing()), 0), true);
+/* Phones: Android's Back closes what is on top (a menu, a dialog, the sidebar, the block being
+ * edited) before it leaves the app. The app shell goes back in the page's history while it has
+ * any, so one history entry is kept while something is open; no extra permission is needed. */
+const layerOpen = () => !!(document.querySelector('.menu,.ov') || S.nav || document.querySelector('textarea.lped:focus'));
+let armed = false; let popping = false;
+function syncBack() {
+  if (!S.mobile || popping) return;
+  const open = layerOpen();
+  if (open && !armed) { history.pushState({ layer: 1 }, ''); armed = true; }
+  else if (!open && armed) { armed = false; popping = true; history.back(); }
+}
+window.addEventListener('popstate', () => {
+  if (popping) { popping = false; return; }
+  armed = false;
+  const top = document.querySelector('.menu') || [...document.querySelectorAll('.ov')].pop();
+  if (top?.classList.contains('menu')) closeMenus();
+  else if (top) { top.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); if (top.isConnected) top.remove(); }
+  else if (S.nav) setNav(false);
+  else /** @type {HTMLElement | null} */ (document.querySelector('textarea.lped:focus'))?.blur();
+  setTimeout(syncBack, 0);                         // something else still open: Back again closes it
+});
+new MutationObserver(() => setTimeout(syncBack, 0)).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+document.addEventListener('focusin', () => setTimeout(syncBack, 0));
+
 document.addEventListener('visibilitychange', () => { if (S.mobile) { if (document.hidden) cover(true); else cover(false); } });
 
 (async () => {

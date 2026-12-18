@@ -42,6 +42,19 @@ export function autoLockRow() {
   });
   return h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Auto-lock after')), small), sel);
 }
+/* Phones: lock when the app leaves the screen (another app, the home screen, the app switcher). */
+export function leaveLockRow() {
+  const choices = /** @type {[number, string][]} */ ([[0, tr('Immediately')], [30, tr('After 30 seconds')], [60, tr('After 1 minute')], [300, tr('After 5 minutes')], [-1, tr('Off')]]);
+  const sel = h('select', { id: 'set-leave_lock', 'aria-label': tr('Lock when leaving the app') }, ...choices.map(([v, l]) => { const o = h('option', { value: String(v) }, l); if (v === S.set.leave_lock) o.selected = true; return o; }));
+  const say = (v) => (v < 0 ? tr('Stays open when you switch apps, until it locks after inactivity. Anyone who picks up your unlocked phone can read your notes.') : tr('Locks when you switch to another app or go to the home screen. Choosing a file, or unlocking with your face or fingerprint, inside the app does not count.'));
+  const small = h('small', {}, say(S.set.leave_lock));
+  sel.addEventListener('change', async () => {
+    const v = parseInt(sel.value, 10);
+    try { await A('set_settings', { leave_lock: v }); S.set.leave_lock = v; small.textContent = say(v); }
+    catch (e) { toast(e.message); sel.value = String(S.set.leave_lock); }
+  });
+  return h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Lock when leaving the app')), small), sel);
+}
 export function openSettings() {
   closeMenus();
   document.querySelectorAll('.ov').forEach((n) => n.remove());
@@ -79,6 +92,7 @@ export function openSettings() {
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Encryption key')), h('small', {}, tr('Re-encrypts every note with a new key, so an old copy of the key reads nothing new. Issues a new recovery key; your other devices switch at their next unlock.'))), h('button', { onclick: () => { close(); rotateKey(); } }, tr('Replace…'))),
       quickRow,
       autoLockRow(),
+      S.mobile ? leaveLockRow() : null,
       h('h3', {}, tr('Sync')),
       toggle(tr('Sync automatically'), S.sync ? tr('Syncs with “{place}” every {n} s while the vault is unlocked.', { place: S.syncLabel, n: S.set.sync_interval }) : tr('Takes effect once a sync location is chosen.'), 'auto_sync'));
     const iv = h('select', { 'aria-label': tr('Sync interval') }, ...[[15, tr('15 seconds')], [30, tr('30 seconds')], [60, tr('1 minute')], [300, tr('5 minutes')], [900, tr('15 minutes')]].map(([v, l]) => { const o = h('option', { value: String(v) }, l); if (v === S.set.sync_interval) o.selected = true; return o; }));
@@ -99,7 +113,7 @@ export function openSettings() {
     }
     /* Editor */
     body.append(h('h3', {}, tr('Editor')),
-      toggle(tr('Live preview'), tr('Shows the formatted note next to the Markdown editor and updates it as you type. Off: only the Markdown editor.'), 'live_preview'),
+      toggle(tr('Live preview'), S.mobile ? tr('Your note stays formatted as you write: tap a paragraph to edit its Markdown, and it is formatted again when you move on. Off: only the Markdown editor.') : tr('Shows the formatted note next to the Markdown editor and updates it as you type. Off: only the Markdown editor.'), 'live_preview'),
       toggle(tr('Formatting toolbar'), tr('Buttons for bold, italic, underline, headings, lists, tables…'), 'toolbar'),
       toggle(tr('Daily note'), tr('A “Today” button that opens a note for each day in the “Daily notes” folder. Off: the button is hidden; existing daily notes stay where they are.'), 'daily_note'),
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('When the app opens')), h('small', {}, tr('What you see first after unlocking: an empty page, or the note you edited most recently.'))),

@@ -7,6 +7,13 @@ order: 18
 
 ## Unreleased
 
+* Phones: **Lock when leaving the app** (Settings › Security): Immediately (the default on phones), after 30 seconds, 1 minute or 5 minutes, or Off. Switching to another app or the home screen locks the vault; it locks as soon as the app is back in front, or after 3 s away (time to save what was being typed). The app's own file pickers and Face ID or fingerprint prompts do not count as leaving. Computers keep locking when the window closes and after the idle time.
+* Phones: the editor is a **live preview**, in the manner of Obsidian: the note stays formatted and only the paragraph, list or table you tap shows its Markdown. Tasks tick with a tap. The side-by-side editor is now for computers only.
+* Phones: the formatting bar sits on the keyboard while you write and slides away otherwise, with icons, Indent and Outdent (phones have no Tab key) and Done. Computers get the same icons.
+* Phones: swipe right to open the sidebar and left to close it; the drawer follows your finger. The Menu and Preview buttons are gone from the screen (Menu stays for screen readers); until the swipe has been used once, a hint says so and the drawer peeks out. Tablets keep the sidebar on screen and show no hint.
+* Phones: with no note open, the screen offers New note and Show all notes. An empty note says "Write in Markdown…" and opens for writing on a tap.
+* Android: Back closes what is on top (a menu, a dialog, the sidebar, the paragraph being edited) before it leaves the app.
+* iPhone and iPad: the keyboard opens on the first tap in a password field (the app no longer focuses it by itself, which iOS ignores), and sheets such as "Note title" sit above the keyboard instead of behind it. Tablets keep New in the sidebar's footer. Checkboxes use the app's accent colour.
 * CI: CodeQL runs from a workflow in the repository instead of GitHub's default setup, which could not build the phone plugin and so scanned none of its Kotlin or Swift. Both are now scanned while a real Android or iPhone build runs; the other languages are scanned as before.
 * CI: the phone builds on main keep Gradle's downloaded dependencies, and the release and CodeQL jobs only read them (never anything a pull request wrote). This avoids Maven Central's rate limit (HTTP 429), which failed the first 0.1.0-alpha.5 Android build three times.
 * Dependencies: CodeQL action 4.39.6 (init, analyze and upload-sarif together; Dependabot now proposes them as one update, since mixed versions stop CodeQL) and Playwright 1.66.0 for the browser tests.

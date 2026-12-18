@@ -19,6 +19,7 @@ fn boot() -> (tempfile::TempDir, Running) {
         port: 0,
         idle_lock: Duration::from_secs(300),
         kdf: Some(KDF_MIN),
+        phone: false,
     })
     .unwrap();
     (d, r)

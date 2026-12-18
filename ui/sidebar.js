@@ -78,6 +78,49 @@ export function setNav(open, btn) {
   S.nav = open; document.querySelector('.shell')?.classList.toggle('nav', open);
   (btn || document.querySelector('.menu-btn'))?.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
+/* Phones: swipe right to open the sidebar and left to close it. The drawer follows the finger
+ * and settles with the same spring as everything else; a quick flick is enough. Sideways
+ * scrolling (tables, code, the formatting bar), dialogs and text selection keep their gestures. */
+let swipe = null;
+function sideways(el) {
+  for (let e = el; e && e !== document.body; e = e.parentElement) if (e.scrollWidth > e.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowX)) return true;
+  return false;
+}
+document.addEventListener('touchstart', (e) => {
+  swipe = null;
+  const t = /** @type {Element} */ (e.target);
+  if (S.view !== 'main' || e.touches.length !== 1 || !window.matchMedia('(max-width:720px)').matches) return;
+  if (document.querySelector('.ov,.menu') || sideways(t) || t.closest('.resizer')) return;
+  const f = /** @type {HTMLTextAreaElement} */ (t.closest('textarea,input'));
+  if (f && f.selectionStart !== f.selectionEnd) return;                 // adjusting a selection
+  const shell = document.querySelector('.shell'); const aside = shell?.querySelector('aside'); if (!shell || !aside) return;
+  const p = e.touches[0];
+  swipe = { x0: p.clientX, y0: p.clientY, x: p.clientX, t: e.timeStamp, v: 0, open: !!S.nav, drag: null, shell, aside, scrim: /** @type {HTMLElement} */ (shell.querySelector('.scrim')), w: aside.getBoundingClientRect().width || 300 };
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  const g = swipe; if (!g) return;
+  const p = e.touches[0]; const dx = p.clientX - g.x0, dy = p.clientY - g.y0;
+  if (g.drag === null) {
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+    g.drag = Math.abs(dx) > Math.abs(dy) * 1.3 && (g.open ? dx < 0 : dx > 0);
+    if (!g.drag) { swipe = null; return; }
+    g.shell.classList.add('dragging');
+  }
+  e.preventDefault();
+  const off = g.open ? Math.min(0, dx) : Math.min(0, dx - g.w);           // -width (closed) .. 0 (open)
+  g.aside.style.transform = 'translateX(' + off + 'px)';
+  if (g.scrim) g.scrim.style.opacity = String(Math.max(0, 1 + off / g.w));
+  g.v = (p.clientX - g.x) / Math.max(1, e.timeStamp - g.t); g.x = p.clientX; g.t = e.timeStamp;
+}, { passive: false });
+const endSwipe = () => {
+  const g = swipe; swipe = null; if (!g || !g.drag) return;
+  const dx = g.x - g.x0; const shown = g.open ? 1 + Math.min(0, dx) / g.w : Math.max(0, dx) / g.w;
+  const open = g.v > 0.4 ? true : g.v < -0.4 ? false : shown > 0.5;
+  g.shell.classList.remove('dragging'); g.aside.style.transform = ''; if (g.scrim) g.scrim.style.opacity = '';
+  setNav(open); if (open) swipeLearned();
+};
+document.addEventListener('touchend', endSwipe); document.addEventListener('touchcancel', endSwipe);
+
 export function draw() {
   clear($app);
   const q = h('input', { class: 'search', type: 'search', placeholder: tr('Search'), 'aria-label': tr('Search'), value: S.q });
@@ -113,13 +156,37 @@ export function draw() {
   const top = h('div', { class: 'top' },
     h('button', { class: 'menu-btn', 'aria-label': tr('Toggle navigation'), 'aria-expanded': S.nav ? 'true' : 'false', onclick: (e) => setNav(!S.nav, /** @type {Element} */ (e.currentTarget)) }, tr('Menu')),
     status, h('span', { class: 'grow' }),
-    h('button', { id: 'toggle', onclick: togglePreview, title: tr('Ctrl/Cmd+E') }, S.preview ? tr('Edit') : tr('Preview')),
+    // phones with live preview: the note is always formatted, so there is nothing to switch
+    S.mobile && S.set.live_preview ? null : h('button', { id: 'toggle', onclick: togglePreview, title: tr('Ctrl/Cmd+E') }, S.preview ? tr('Edit') : tr('Preview')),
     h('button', { 'aria-label': tr('Settings'), onclick: (e) => { e.stopPropagation(); openSettings(); } }, tr('Settings')));
   const doc = h('div', { class: 'doc', id: 'doc' });
   // on a phone the sidebar is a drawer over the note; tapping beside it closes it
   const scrim = h('div', { class: 'scrim', 'aria-hidden': 'true', onclick: () => setNav(false) });
   $app.append(h('div', { class: 'shell' }, side, scrim, h('main', {}, top, doc)));
   applySide(); renderTree(); renderDoc();
+  if (S.mobile) swipeHint();
+}
+
+/* Phones open the sidebar with a swipe; the Menu button stays for screen readers and switch
+ * control only. Until the swipe has been used once, the drawer peeks out and a hint says so
+ * (once per start of the app). */
+let hinted = false;
+const learned = () => { try { return localStorage.getItem('can.swiped') === '1'; } catch (_) { return true; } };
+export function swipeLearned() { try { localStorage.setItem('can.swiped', '1'); } catch (_) { /* optional */ } document.querySelector('.swipehint')?.remove(); }
+function swipeHint() {
+  if (hinted || learned()) return; hinted = true;
+  let waited = 0;
+  const show = () => {
+    const shell = document.querySelector('.shell'); if (!shell || S.view !== 'main' || S.nav) return;
+    if (!matchMedia('(max-width:720px)').matches) { hinted = false; return; }   // a tablet: the list is on screen
+    // never on top of a first-run sheet, a dialog or a menu: wait (up to 2 minutes) until they close
+    if (document.querySelector('.ov,.menu')) { if ((waited += 500) < 120000) setTimeout(show, 500); return; }
+    const tip = h('div', { class: 'swipehint', 'aria-hidden': 'true' }, h('span', { class: 'arrow', 'aria-hidden': 'true' }, '›'), tr('Swipe right for your notes'));
+    document.body.append(tip); shell.classList.add('peek');
+    const done = () => { tip.classList.add('out'); setTimeout(() => tip.remove(), 400); shell.classList.remove('peek'); document.removeEventListener('touchstart', done, true); };
+    document.addEventListener('touchstart', done, true); setTimeout(done, 6000);
+  };
+  setTimeout(show, 700);
 }
 
 export function flat(node, depth, out) { for (const f of node.folders) { out.push([f, depth]); flat(f, depth + 1, out); } return out; }

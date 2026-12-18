@@ -2,7 +2,7 @@
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: history, templates and the daily note, quick switcher, graph, import. */
 import { A, S, clear, h, toast } from './core.js';
-import { allEntries, flush, openNote, tkey } from './editor.js';
+import { allEntries, flush, openNote, sheet, tkey } from './editor.js';
 import { tr } from './i18n.js';
 import { refresh } from './menus.js';
 import { loadTree } from './screens.js';
@@ -179,7 +179,7 @@ export async function importNotes() {
     h('div', { class: 'dhead' }, h('h2', {}, tr('Import notes')), h('button', { 'aria-label': tr('Close import'), onclick: () => ov.remove() }, tr('Close'))),
     h('div', { class: 'hint' }, tr('Choose an export from another notes app: a .zip, an Evernote .enex, or a folder. Notes go into a new folder, with their folders, tags, images and attachments. Nothing leaves this device; everything is encrypted as it is imported.')),
     h('div', { class: 'hint' }, tr('Works with Evernote, Notion, Obsidian, Apple Notes (via an exporter), Google Keep, OneNote (via an exporter), Joplin, Bear, Standard Notes, Simplenote, Day One, Drafts, Zoho Notebook, Logseq, Notesnook, UpNote, iA Writer and any folder of Markdown, text or HTML files. Step-by-step instructions for each app are in the user guide.')),
-    h('div', { class: 'btnrow' }, h('button', { type: 'button', onclick: () => pickFiles.click() }, tr('Choose files…')), h('button', { type: 'button', onclick: () => pickDir.click() }, tr('Choose a folder…'))),
+    h('div', { class: 'btnrow' }, h('button', { type: 'button', onclick: () => { sheet(true); pickFiles.click(); } }, tr('Choose files…')), h('button', { type: 'button', onclick: () => { sheet(true); pickDir.click(); } }, tr('Choose a folder…'))),
     pickFiles, pickDir, status, details));
   ov.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === ov) ov.remove(); });
   ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') ov.remove(); });
