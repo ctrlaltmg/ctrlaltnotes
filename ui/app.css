@@ -241,6 +241,16 @@ body.resizing{cursor:col-resize;user-select:none}
 .newbtn,.scrim{display:none}
 /* keep clear of the notch, the rounded corners and the home bar (all 0 on a computer) */
 body{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+/* An unfolded iPhone Duo shows its clock and battery in a column at the top right and reports
+ * it as a tall top inset. A status bar across the screen is never that tall (an iPad's is about
+ * 24px, Android's 24-48px), so a top inset over 60px means a corner column: the sidebar and the
+ * page use the top of the screen, and the note column keeps clear of the corner instead. */
+@media (min-width:721px){
+  html.phone body{padding-top:max(0px,min(env(safe-area-inset-top),60px - (env(safe-area-inset-top) - 60px) * 1000))}
+  html.phone main{padding-right:clamp(0px,(env(safe-area-inset-top) - 60px) * 1000,88px)}
+  /* a dialog with a field is centred in the space the keyboard leaves, so OK stays in view */
+  html.phone .ov{padding-bottom:calc(16px + var(--kb,0px));transition:padding-bottom .25s var(--spring)}
+}
 .toasts{bottom:calc(16px + env(safe-area-inset-bottom))}
 @media (max-width:720px){
   aside{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);width:min(320px,85vw);right:auto}
@@ -255,6 +265,8 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area
   input,textarea,select,.ed,.lock input{font-size:16px}
   .dlg{top:12%;max-width:calc(100vw - 16px)}.dlg-in{width:min(260px,calc(100vw - 48px))}
 }
+/* the same on a wide touch screen (an unfolded iPhone Duo): the zoom would outlast the keyboard */
+html.phone input,html.phone textarea,html.phone select{font-size:16px}
 @media (pointer:coarse){
   /* fingers need bigger targets than a mouse, and there is no hover to reveal buttons */
   .top button,.sfoot button,.navs button,.tbar button{min-height:40px;min-width:40px}
@@ -362,7 +374,7 @@ html.phone.typing .doc{padding-bottom:calc(64px + var(--kb,0px))}
 html.phone .menu-btn{position:absolute;width:1px;height:1px;min-width:0;min-height:0;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 @keyframes can-peek{0%,100%{transform:translateX(-101%)}30%,55%{transform:translateX(calc(-100% + 34px))}}
 @media (max-width:720px){.shell.peek aside{animation:can-peek 1.6s var(--spring) .1s 2 both;box-shadow:0 0 24px #0003}}
-.swipehint{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 72px);translate:-50% 0;z-index:7;display:flex;white-space:nowrap;align-items:center;gap:8px;padding:.55rem .9rem .55rem .7rem;border-radius:999px;pointer-events:none;
+.swipehint{position:fixed;left:calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);bottom:calc(env(safe-area-inset-bottom) + 72px);translate:-50% 0;z-index:7;display:flex;white-space:nowrap;align-items:center;gap:8px;padding:.55rem .9rem .55rem .7rem;border-radius:999px;pointer-events:none;
   background:var(--fg);color:var(--bg);font-size:.88rem;box-shadow:0 6px 24px #0003;animation:can-rise .45s var(--spring) both}
 .swipehint .arrow{font-size:1.3rem;line-height:1;animation:can-nudge 1.2s ease-in-out infinite}
 .swipehint.out{opacity:0;transform:translateY(6px);transition:opacity .3s,transform .3s}

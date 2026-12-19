@@ -278,6 +278,26 @@ try:
         st = strokes(["k 6 -", "r 12 p"])
         check("Back keeps the drawing: blue erased, red thick added: %r" % st, st == ["k 6 -", "r 12 p"])
 
+        # a note's menu open, then a tap on the drawing: the menu closes, it does not stay over the drawing
+        # right after Back closes an overlay, a slow browser (an emulated x64 one) can drop the tap:
+        # tap again only while no menu is open, so a second tap never closes it
+        for _ in range(10):
+            ph.locator(".nbar button[aria-label=\"Note actions\"]").tap()
+            for _ in range(10):
+                if ph.locator(".menu").count(): break
+                ph.wait_for_timeout(100)
+            if ph.locator(".menu").count(): break
+        expect(ph.locator(".menu")).to_have_count(1)
+        d, m = ph.locator("[data-ink].edit").first.bounding_box(), ph.locator(".menu").bounding_box()
+        below = m["y"] + m["height"] + 10                       # a part of the drawing the menu leaves visible
+        y = below if below < d["y"] + d["height"] - 5 else d["y"] + 5
+        x = d["x"] + 10 if d["x"] + 10 < m["x"] else d["x"] + d["width"] - 10
+        touch([(x, y)])
+        expect(ph.locator(".ov.draw")).to_have_count(1)
+        check("tapping a drawing closes an open menu", ph.locator(".menu").count() == 0)
+        ph.locator(".ov.draw .ddone").click()
+        expect(ph.locator(".ov.draw")).to_have_count(0)
+
         # a new drawing closed empty leaves nothing behind
         before = sbody()
         tap_to_edit(ph.locator(".lpb").first)
@@ -288,6 +308,33 @@ try:
         ph.wait_for_timeout(900)
         after = sbody()
         check("an empty new drawing is removed when closed: %r" % after[len(before) - 40:], after == before)
+
+        # a fold while editing (iPhone Duo, Android foldables): the paragraph being edited is
+        # measured again for its new width, so none of its lines are hidden
+        ph.set_viewport_size({"width": 820, "height": 844})
+        small = ph.evaluate("() => [...document.querySelectorAll('input:not([type=checkbox]),textarea,select')].filter(e => parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.outerHTML.slice(0, 60))")
+        check("a wide touch screen: no field under 16px, so iOS never zooms into one (%s)" % small, not small)
+        # a dialog on the wide layout sits in the space above the keyboard (--kb is its height)
+        # (a stylesheet, as the app sets --kb itself from the real keyboard on every viewport event)
+        ph.evaluate("() => { const k = new CSSStyleSheet(); k.replaceSync('html{--kb:400px!important}'); document.adoptedStyleSheets = [k]; }")
+        ph.locator(".sfoot .newbtn").click()
+        ph.get_by_role("menuitem", name="New note").click()
+        expect(ph.locator(".ov .dlg input")).to_be_visible()
+        ph.wait_for_timeout(400)                                      # the padding eases in
+        box = ph.locator(".ov .dlg").bounding_box()
+        check("a wide touch screen: a dialog stays above the keyboard (bottom %d of 444)" % (box["y"] + box["height"]), box["y"] + box["height"] <= 844 - 400)
+        ph.get_by_role("button", name="Cancel").click()
+        expect(ph.locator(".ov")).to_have_count(0)
+        ph.evaluate("() => { document.adoptedStyleSheets = []; }")
+        tap_to_edit(ph.locator(".lpb").first)
+        ed = ph.locator("textarea.lped")
+        ed.evaluate("t => { t.value += ' and a long tail that only wraps once the screen folds shut'; t.dispatchEvent(new Event('input', {bubbles: true})); }")
+        ph.set_viewport_size({"width": 390, "height": 844})
+        ph.wait_for_timeout(500)
+        hidden = ed.evaluate("t => t.scrollHeight - t.clientHeight")
+        check("folding while editing keeps every line of the paragraph in view (%d px hidden)" % hidden, hidden <= 1)
+        ed.evaluate("t => t.blur()")
+        expect(ph.locator("textarea.lped")).to_have_count(0)
 
         # ---------------------------------------------------------------- a tablet: the wide layout, still touch
         ph.evaluate("() => window.CAN.call('set_settings', {start_note: 'blank'})")

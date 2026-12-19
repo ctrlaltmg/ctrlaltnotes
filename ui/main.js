@@ -121,7 +121,15 @@ if (window.visualViewport) {
   const vv = window.visualViewport;
   const kb = () => root.style.setProperty('--kb', Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) + 'px');
   vv.addEventListener('resize', kb); vv.addEventListener('scroll', kb);
+  // A fold or rotation resizes the whole window, and iOS may settle the keyboard after it
+  // without a viewport event: measure again then, and once more when it has settled.
+  window.addEventListener('resize', () => { kb(); requestAnimationFrame(kb); setTimeout(kb, 400); });
 }
+/* The paragraph being edited is as tall as its text; a new width (a fold, a rotation, a resized
+ * window) rewraps it, so measure it again. */
+window.addEventListener('resize', () => document.querySelectorAll('textarea.lped').forEach((t) => {
+  const ta = /** @type {HTMLTextAreaElement} */ (t); ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px';
+}));
 const writing = () => !!(/** @type {Element | null} */ (document.activeElement))?.closest?.('.doc textarea');
 document.addEventListener('focusin', () => root.classList.toggle('typing', writing()));
 // `blur` while capturing: the phone editor removes a block's field as it loses focus, and a

@@ -5,7 +5,7 @@ order: 18
 ---
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.6 (2026-12-18)
 
 * **Drawing in notes**, on iPhone, iPad, Android phones and tablets, and on computers with a mouse, trackpad or pen tablet: pen (with pressure from an Apple Pencil or stylus), eraser, select, five colours, three widths, undo and redo. A drawing keeps its strokes exactly as drawn and looks the same everywhere. It is part of the note's text (a ` ```drawing ` block), so it is encrypted, kept in saved versions and synced like the rest of the note; nothing is stored separately. Shown in the live preview on phones and beside the Markdown on computers. Markdown export writes each drawing as an SVG file with an image link, which Obsidian opens. Search skips the strokes. See [Drawing and handwriting](23-drawing.md).
 * iPhone and iPad: **Convert to text** turns handwriting in a drawing (or a selection of it) into text below it, read by Apple Vision on the device; nothing is sent anywhere. Each handwritten line stays a line, so a poem or a list keeps its shape. Not on Android: its only on-device recognizer, Google's ML Kit, downloads its models from Google and reports usage to Google. Not on computers yet.
@@ -16,6 +16,9 @@ order: 18
 * Phones: with no note open, the screen offers New note and Show all notes. An empty note says "Write in Markdown…" and opens for writing on a tap.
 * Android: Back closes what is on top (a menu, a dialog, the sidebar, the paragraph being edited) before it leaves the app.
 * iPhone and iPad: the keyboard opens on the first tap in a password field (the app no longer focuses it by itself, which iOS ignores), and sheets such as "Note title" sit above the keyboard instead of behind it. Tablets keep New in the sidebar's footer. Checkboxes use the app's accent colour.
+* Windows and macOS: the window's title bar follows the app's theme (Settings › Appearance), so a dark app no longer gets a white title bar when the system is in light mode. "Match system" hands it back to the system. The window starts dark, like the app.
+* Touch screens: a menu closes when you touch anywhere outside it. iOS sends no click for a tap on a blank area, and a drawing in a note stopped the click, so a note's menu could stay open over the drawing editor.
+* iPhone Duo and other foldables: folding the phone while you write rewraps the paragraph you are editing, so none of it is hidden. On the unfolded screen, unlocking no longer leaves the page zoomed in (every field on a touch screen is now 16 px, the size below which iOS zooms in); the sidebar uses the top of the screen instead of leaving an empty band, while the note column keeps clear of the clock and battery in the corner; and a dialog sits above the keyboard, so its OK button stays in view. Folded, the swipe hint is centred under the buttons.
 * iPhone and iPad: no white flash at launch. The launch screen and the window use the app's dark background.
 * **Installers that look the part.** The Mac disk image opens on a designed window: the app, an arrow, the Applications folder, on the brand's light background (sharp on Retina screens). The Windows setup has the app's icon and green header and sidebar, asks for its language first (English, Português, Español, Français, Deutsch), shows the AGPL license, and installs for the current user without an administrator prompt. The app always goes into the Start menu; a desktop shortcut is offered, not ticked.
 * Windows uninstall: the box that also deletes local data now says what it deletes: "Also delete my notes on this computer (cannot be undone)", in all five languages. It was "Delete the application data", which did not say that it removes the vault. Still not ticked by default.
