@@ -399,7 +399,7 @@ jobs:
             android_note="Android: the app is signed with the project's key; its certificate SHA-256 is \`${cert}\`. Every update must show the same value."
           fi
           ios_note="iPhone and iPad: not in this release yet (Apple only installs apps through the App Store or TestFlight)."
-          if [ "$IOS_TESTFLIGHT" = true ]; then ios_note="iPhone and iPad: this version is on TestFlight; see https://ctrlaltnotes.com/download for the invitation link."; fi
+          if [ "$IOS_TESTFLIGHT" = true ]; then ios_note="iPhone and iPad: this version is on TestFlight; see https://ctrlaltnotes.com/#download for the invitation link."; fi
           cat > notes.md <<NOTES
           **Alpha release: for testing, not for important notes yet.** Keep a copy of anything you write.
           See the [changelog](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/technical/18-changelog.md) and the [known limits](https://ctrlaltnotes.com/docs/technical/known-limits).
@@ -423,6 +423,7 @@ jobs:
           \`\`\`
 
           Full steps: https://ctrlaltnotes.com/docs/guide/install-and-open
+          Who signs what, and who approves each release: [Code signing policy](https://ctrlaltnotes.com/code-signing-policy).
           NOTES
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
