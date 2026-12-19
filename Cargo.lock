@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlaltnotes-core"
-version = "0.1.0-alpha.5"
+version = "0.1.0-alpha.6"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlaltnotes-desktop"
-version = "0.1.0-alpha.5"
+version = "0.1.0-alpha.6"
 dependencies = [
  "ctrlaltnotes-core",
  "ctrlaltnotes-service",
@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlaltnotes-service"
-version = "0.1.0-alpha.5"
+version = "0.1.0-alpha.6"
 dependencies = [
  "ctrlaltnotes-core",
  "rustix",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlaltnotes-test-host"
-version = "0.1.0-alpha.5"
+version = "0.1.0-alpha.6"
 dependencies = [
  "ctrlaltnotes-core",
  "ctrlaltnotes-service",

@@ -119,9 +119,30 @@ async fn rpc(
             }
         }
         let path = host_path(&app, &cmd, &args)?;
-        svc.dispatch(&cmd, &args, path.as_deref())
+        let out = svc.dispatch(&cmd, &args, path.as_deref())?;
+        #[cfg(desktop)]
+        match cmd.as_str() {
+            "set_theme" => window_theme(&app, args.get("theme")),
+            "status" => window_theme(&app, out.get("theme")),
+            _ => {}
+        }
+        Ok(out)
     };
     run().map_err(|e| e.wire())
+}
+
+/// The title bar follows the app's theme rather than the system's, so a dark app on a light
+/// Windows or macOS does not get a white bar. "system" (or anything else) hands it back to the system.
+#[cfg(desktop)]
+fn window_theme(app: &AppHandle, theme: Option<&Value>) {
+    let t = match theme.and_then(Value::as_str) {
+        Some("dark") => Some(tauri::Theme::Dark),
+        Some("light") => Some(tauri::Theme::Light),
+        _ => None,
+    };
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_theme(t);
+    }
 }
 
 /// Events for the UI, pushed as `{event, data}` over the channel the page passes in. A new

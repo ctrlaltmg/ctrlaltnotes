@@ -12,6 +12,9 @@ import { flat, renderTree } from './sidebar.js';
 /* ---------- menus / dialogs ---------- */
 export function closeMenus() { document.querySelectorAll('.menu:not(.dlg)').forEach((m) => m.remove()); }
 document.addEventListener('click', closeMenus);
+/* A touch or press anywhere outside a menu closes it. A click alone is not enough: iOS sends no click
+ * for a tap on a blank area, and a drawing in a note stops its click from reaching the page. */
+document.addEventListener('pointerdown', (e) => { if (!(/** @type {Element} */ (e.target)).closest?.('.menu')) closeMenus(); }, true);
 export function menu(x, y, items) {
   closeMenus();
   const m = h('div', { class: 'menu', role: 'menu' }, ...items.map(([label, fn, cls]) => h('button', { role: 'menuitem', class: cls || '', onclick: (e) => { e.stopPropagation(); closeMenus(); fn(); } }, label)));
