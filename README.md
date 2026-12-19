@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Private, end-to-end encrypted Markdown notes for Mac, Windows, Linux and the web.</b><br>
+<p align="center"><b>Private, end-to-end encrypted Markdown notes for Mac, Windows, Linux, Android, iPhone and iPad.</b><br>
 No account. No servers. No tracking. Only you can read your notes.</p>
 
 <p align="center">
@@ -22,7 +22,7 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 
 <p align="center"><img src="docs/media/live-preview.gif" alt="Writing a note with the side-by-side live preview" width="760"></p>
 
-> **Alpha (0.1.0-alpha.6).** Good for trying out, not yet for notes you cannot afford to lose; keep a copy of anything important. Not independently audited yet; see [Security](#security).
+> **Alpha (0.1.0-alpha.7).** Good for trying out, not yet for notes you cannot afford to lose; keep a copy of anything important. Not independently audited yet; see [Security](#security).
 
 ## Why CtrlAltNotes
 
@@ -32,7 +32,8 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 
 ## Features
 
-- **Markdown with live preview**: Markdown on the left, the formatted note on the right; tables, task lists, `==highlight==`, `++underline++`, `~~strike~~`, code blocks. Optional formatting toolbar.
+- **Markdown with live preview**: on computers, Markdown on the left and the formatted note on the right; on phones, the note stays formatted and only the paragraph you tap shows its Markdown. Tables, task lists, `==highlight==`, `++underline++`, `~~strike~~`, code blocks. A formatting toolbar, which sits on the keyboard on phones.
+- **Drawing and handwriting**: draw in a note with a finger, an Apple Pencil, a stylus, a mouse or a pen tablet (pressure, eraser, colours, undo). Drawings are part of the note, so they are encrypted and synced with it. On iPhone and iPad, **Convert to text** reads your handwriting on the device; nothing is sent anywhere.
 - **Folders and sub-folders**, drag and drop, instant search on your device, pinned notes, favourites, an archive and a trash you can undo.
 - **#tags, [[links]] between notes and a graph** of how your notes connect. A quick switcher (`Ctrl`/`Cmd` + `O`), templates and a daily note.
 - **Charts, flowcharts and math formulas** written as plain text, drawn by the app itself (nothing loaded from the internet).
@@ -41,10 +42,12 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 - **Lock a note with its own password**: it stays unreadable even while the vault is open.
 - **Import from most notes apps**: Evernote, Notion, Apple Notes, Google Keep, OneNote, Obsidian, Joplin, Bear, Standard Notes, Simplenote, Day One and more, with folders, tags and images. Everything is read on your computer and encrypted as it arrives. [How to import](https://ctrlaltnotes.com/docs/guide/import).
 - **Automatic encrypted sync**, on by default, with an on/off switch and interval in Settings.
-- **Unlock with a password, the recovery key, or a security key / fingerprint** (WebAuthn PRF: YubiKey, Touch ID, Windows Hello where the window allows it).
+- **Unlock with a password, the recovery key, Face ID, Touch ID or a fingerprint** on phones, or a **security key** on computers (WebAuthn PRF: YubiKey, Touch ID, Windows Hello where the window allows it).
+- **Phones, tablets and foldables**: the same app on Android, iPhone and iPad, synced through a single encrypted sync file in iCloud Drive, Google Drive or any cloud the file picker reaches. It locks when you leave the app, hides your notes from the app switcher, and follows a foldable phone being opened or closed without losing what you type.
+- **Five languages**: English, Português, Español, Français and Deutsch, chosen on first run.
 - **Several vaults**: open a different vault folder from the unlock screen; each keeps its own sync location and settings.
 - **Dark, light or system theme** (dark by default).
-- **Auto-lock** after inactivity (1 to 120 minutes, or never), on close and on quit.
+- **Auto-lock** after inactivity (1 to 120 minutes, or never), on close and on quit; on phones, when you leave the app.
 - **Selective export** of folders and notes to plain Markdown (exports are not encrypted).
 - **Modern password rules** (NIST SP 800-63B-4: 15+ characters, no composition rules, common and patterned passwords refused) and a one-time recovery key.
 
@@ -70,9 +73,9 @@ Download from the [website](https://ctrlaltnotes.com/#download), which links eac
 | Windows 10 / 11 | `CtrlAltNotes_…_x64-setup.exe` |
 | Linux | `.deb` (Debian, Ubuntu), `.rpm` (Fedora), `.AppImage` (any distribution) |
 | Android 9+ (phones, tablets, foldables) | `CtrlAltNotes_…_android.apk`, signed; the release notes give the certificate fingerprint |
-| iPhone, iPad | coming through TestFlight (Apple installs apps only from the App Store or TestFlight) |
+| iPhone, iPad | TestFlight, from 0.1.0-alpha.7: the invitation link is on the [website](https://ctrlaltnotes.com/#download) once Apple's beta review has accepted the build (Apple installs apps only from the App Store or TestFlight) |
 
-**Verify before installing.** The Mac and Windows apps of the alpha are not code-signed yet, so macOS and Windows will warn. Check that your download is exactly what GitHub built from this source. Download `SHA256SUMS` from the same release, then:
+**Verify before installing.** The Mac app is signed and notarized by Apple. The Windows installer is not code-signed yet, so Windows SmartScreen will warn. Either way, check that your download is exactly what GitHub built from this source. Download `SHA256SUMS` from the same release, then:
 
 ```bash
 shasum -a 256 -c SHA256SUMS --ignore-missing     # macOS / Linux: the file must report OK

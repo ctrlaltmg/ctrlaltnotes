@@ -5,6 +5,13 @@ order: 18
 ---
 # Changelog
 
+## 0.1.0-alpha.7 (2026-12-20)
+
+* **iPhone and iPad on TestFlight.** The release uploads the app to TestFlight, built with Xcode 26 (Apple now refuses uploads built with an older SDK) and signed for the App Store. Before the upload the release checks the signature and runs Apple's own validation, so a refused build stops there with the reason. 0.1.0-alpha.6 never reached TestFlight: App Store Connect refused it for the old SDK, the signature and the icon.
+* iPhone and iPad: the app icon no longer has an alpha channel, which App Store Connect refuses even when every pixel is opaque. The icons are laid on the brand green when the iOS project is generated (`scripts/mobile-harden.py`).
+* Release: a TestFlight upload can be repeated for an existing tag (Actions › release › Run workflow), without building or publishing anything else.
+* Docs: the README and the known limits list every platform, including iPhone, iPad and Android, and the features added since 0.1.0-alpha.4 (drawing and handwriting, the phone editor, fingerprint and face unlock, five languages, foldables). The Mac app is signed and notarized since 0.1.0-alpha.6.
+
 ## 0.1.0-alpha.6 (2026-12-18)
 
 * **Drawing in notes**, on iPhone, iPad, Android phones and tablets, and on computers with a mouse, trackpad or pen tablet: pen (with pressure from an Apple Pencil or stylus), eraser, select, five colours, three widths, undo and redo. A drawing keeps its strokes exactly as drawn and looks the same everywhere. It is part of the note's text (a ` ```drawing ` block), so it is encrypted, kept in saved versions and synced like the rest of the note; nothing is stored separately. Shown in the live preview on phones and beside the Markdown on computers. Markdown export writes each drawing as an SVG file with an image link, which Obsidian opens. Search skips the strokes. See [Drawing and handwriting](23-drawing.md).
