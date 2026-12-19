@@ -28,11 +28,15 @@ iOS:
     in the app's container (C617.1) and files the user picked (3B52.1).
   * build number (CFBundleVersion): a whole number, the same as Android's versionCode. Apple
     allows at most three numbers there and needs it to go up with every TestFlight upload.
+  * opaque app icons: App Store Connect refuses an icon with an alpha channel, even a fully
+    opaque one, so every icon is rewritten as RGB on the brand green.
 """
 import json
 import pathlib
 import re
+import struct
 import sys
+import zlib
 
 
 def fail(msg):
@@ -153,8 +157,59 @@ def ios(gen):
     build = json.loads((app / "tauri.ios.conf.json").read_text())["bundle"]["iOS"].get("bundleVersion")
     if build != str(code):
         fail(f"bundle > iOS > bundleVersion ({build}) must equal Android's versionCode ({code})")
+    icons = sorted((gen / "apple" / "Assets.xcassets" / "AppIcon.appiconset").glob("*.png"))
+    if not icons:
+        fail("no app icons in the asset catalog")
+    for icon in icons:
+        icon.write_bytes(png_rgb(icon.read_bytes(), (0x2F, 0x5D, 0x50)))
     print("ios: dark launch screen, resizable, every orientation (the window cover is done by the app), Face ID reason, "
-          f"privacy manifest, build number {build}")
+          f"privacy manifest, build number {build}, {len(icons)} opaque icons")
+
+
+def png_rgb(data, bg):
+    """Return an 8-bit PNG without an alpha channel: RGBA pixels are laid on `bg` (RGB bytes
+    stay as they are). Only what Tauri writes is accepted: 8-bit RGB or RGBA, not interlaced."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        fail("an icon is not a PNG")
+    pos, chunks = 8, []
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        chunks.append((kind, data[pos + 8:pos + 8 + n]))
+        pos += 12 + n
+    w, h, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", chunks[0][1])
+    if depth != 8 or ctype not in (2, 6) or interlace:
+        fail(f"unexpected icon format (depth {depth}, colour type {ctype}, interlace {interlace})")
+    bpp = 4 if ctype == 6 else 3
+    raw = zlib.decompress(b"".join(c for k, c in chunks if k == b"IDAT"))
+    stride, prev, out = w * bpp, bytearray(w * bpp), bytearray()
+    for y in range(h):
+        f, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            if f == 1:
+                line[i] = (line[i] + a) & 255
+            elif f == 2:
+                line[i] = (line[i] + b) & 255
+            elif f == 3:
+                line[i] = (line[i] + (a + b) // 2) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+            elif f != 0:
+                fail(f"bad PNG filter {f}")
+        out.append(0)
+        for x in range(w):
+            px = line[x * bpp:x * bpp + bpp]
+            al = px[3] if bpp == 4 else 255
+            out += bytes((px[k] * al + bg[k] * (255 - al) + 127) // 255 for k in range(3))
+        prev = line
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(out), 9)) + chunk(b"IEND", b""))
 
 
 PRIVACY_MANIFEST = """<?xml version="1.0" encoding="UTF-8"?>

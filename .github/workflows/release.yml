@@ -16,6 +16,9 @@
 #   * Linux packages need no signature to install; the checksums and attestations cover them.
 # iPhone and iPad: Apple only installs apps from the App Store or TestFlight, so the iOS build is
 # uploaded to TestFlight (when the repository variable IOS_TESTFLIGHT is "true"), not attached.
+# It is signed with the Apple Distribution certificate and the App Store provisioning profile
+# (secrets), and checked before the upload. To upload an existing tag again (say, after Apple
+# refused a build), run this workflow by hand with that tag: only the TestFlight job runs.
 # The keys are secrets of the protected `release` environment (approve each release there); no
 # key is ever on a laptop. Without the variables the builds are unsigned, as before.
 name: release
@@ -23,6 +26,12 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to upload to TestFlight again (e.g. v0.1.0-alpha.7)"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -37,6 +46,7 @@ env:
 jobs:
   build:
     name: build (${{ matrix.name }})
+    if: github.event_name == 'push'
     strategy:
       fail-fast: true
       matrix:
@@ -208,7 +218,7 @@ jobs:
 
   android:
     name: build (android)
-    if: vars.ANDROID_KEY_ALIAS != ''
+    if: github.event_name == 'push' && vars.ANDROID_KEY_ALIAS != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: release
@@ -297,18 +307,33 @@ jobs:
 
   ios:
     name: TestFlight (ios)
-    if: vars.IOS_TESTFLIGHT == 'true'
-    runs-on: macos-15
+    if: (github.event_name == 'push' && vars.IOS_TESTFLIGHT == 'true') || github.event_name == 'workflow_dispatch'
+    # Apple accepts only uploads built with the iOS 26 SDK or later (Xcode 26+); macos-15 has 16.x
+    runs-on: macos-26
     timeout-minutes: 90
     environment: release
     permissions:
       contents: read
     env:
       TAURI_CLI: 2.13.1
+      XCODE: /Applications/Xcode_26.6.app
     steps:
+      - name: Which tag
+        id: tag
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::not a version tag: $TAG"; exit 1; }
+          echo "ref=refs/tags/$TAG" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.tag.outputs.ref }}
           persist-credentials: false
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
       - name: Rust toolchain and iPhone target
         run: |
           rustup toolchain install
@@ -319,31 +344,62 @@ jobs:
           brew install xcodegen
       - name: Create the iOS project (with the security settings)
         run: scripts/mobile-project.sh ios
-      - name: Build for the App Store and upload to TestFlight
+      - name: Build and sign for the App Store
         working-directory: app
         env:
-          APPLE_DEVELOPMENT_TEAM: ${{ vars.APPLE_TEAM_ID }}
+          # Tauri signs the archive and the export with this certificate and profile. No App Store
+          # Connect key here: with one, Tauri 2.13 archives unsigned and puts a throwaway
+          # certificate on the app, which App Store Connect refuses ("Invalid Signature").
+          CAN_IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          CAN_IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          CAN_IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+        run: |
+          set -euo pipefail
+          for v in CAN_IOS_CERTIFICATE CAN_IOS_CERTIFICATE_PASSWORD CAN_IOS_MOBILE_PROVISION; do
+            [ -n "${!v}" ] || { echo "::error::the secret ${v#CAN_} is not set in the release environment"; exit 1; }
+          done
+          IOS_CERTIFICATE="$CAN_IOS_CERTIFICATE" IOS_CERTIFICATE_PASSWORD="$CAN_IOS_CERTIFICATE_PASSWORD" \
+            IOS_MOBILE_PROVISION="$CAN_IOS_MOBILE_PROVISION" \
+            cargo tauri ios build --export-method app-store-connect --target aarch64 --ci
+      - name: Check the app before uploading it
+        working-directory: app
+        run: |
+          set -euo pipefail
+          ipa=$(find gen/apple/build -name '*.ipa' | head -1)
+          test -n "$ipa"
+          x="$RUNNER_TEMP/ipa"; rm -rf "$x"; mkdir -p "$x"
+          ditto -x -k "$ipa" "$x"
+          app=$(find "$x/Payload" -maxdepth 1 -name '*.app' | head -1)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          info=$(codesign -dvv "$app" 2>&1)
+          grep -E '^(Authority|TeamIdentifier|Identifier)=' <<< "$info"
+          grep -q '^Authority=Apple Distribution: ' <<< "$info" || { echo "::error::not signed with an Apple Distribution certificate"; exit 1; }
+          grep -q '^Authority=Apple Worldwide Developer Relations' <<< "$info" || { echo "::error::the signature does not chain to Apple"; exit 1; }
+          test -f "$app/embedded.mobileprovision" || { echo "::error::no provisioning profile in the app"; exit 1; }
+          echo "$ipa" > "$RUNNER_TEMP/ipa-path"
+      - name: Upload to TestFlight
+        working-directory: app
+        env:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           CAN_APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
           set -euo pipefail
-          # Xcode signs automatically with the App Store Connect API key (no certificate kept anywhere)
-          mkdir -p "$RUNNER_TEMP/private_keys"
-          export APPLE_API_KEY_PATH="$RUNNER_TEMP/private_keys/AuthKey_${APPLE_API_KEY}.p8"
-          ( umask 077; printf '%s' "$CAN_APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH" )
+          keys="$RUNNER_TEMP/private_keys"
+          mkdir -p "$keys"
+          ( umask 077; printf '%s' "$CAN_APPLE_API_KEY_P8" > "$keys/AuthKey_${APPLE_API_KEY}.p8" )
           unset CAN_APPLE_API_KEY_P8
-          cargo tauri ios build --export-method app-store-connect --target aarch64
-          ipa=$(find gen/apple/build -name '*.ipa' | head -1)
-          test -n "$ipa"
-          API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/private_keys" xcrun altool --upload-app --type ios --file "$ipa" \
+          trap 'rm -rf "$keys"' EXIT
+          ipa=$(cat "$RUNNER_TEMP/ipa-path")
+          API_PRIVATE_KEYS_DIR="$keys" xcrun altool --validate-app --type ios --file "$ipa" \
             --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
-          rm -rf "$RUNNER_TEMP/private_keys"
+          API_PRIVATE_KEYS_DIR="$keys" xcrun altool --upload-app --type ios --file "$ipa" \
+            --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
 
   publish:
     needs: [build, android]
     # the Android build is optional (no key yet = no APK); the desktop builds are not
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') }}
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.build.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
