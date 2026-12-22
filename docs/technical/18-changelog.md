@@ -5,6 +5,10 @@ order: 18
 ---
 # Changelog
 
+## Unreleased
+
+* Docs: the README and the known limits link the iPhone and iPad beta on TestFlight.
+
 ## 0.1.0-alpha.7 (2026-12-20)
 
 * **iPhone and iPad on TestFlight.** The release uploads the app to TestFlight, built with Xcode 26 (Apple now refuses uploads built with an older SDK) and signed for the App Store. Before the upload the release checks the signature and runs Apple's own validation, so a refused build stops there with the reason. 0.1.0-alpha.6 never reached TestFlight: App Store Connect refused it for the old SDK, the signature and the icon.
