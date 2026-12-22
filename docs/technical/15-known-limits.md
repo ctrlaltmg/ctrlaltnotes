@@ -51,7 +51,7 @@ order: 15
 
 * **Security-key unlock in the Mac app window** may be refused by Apple's WebKit for unsigned apps; the password and recovery key always work. The Mac app is signed and notarized from 0.1.0-alpha.6, which is expected to fix this; not confirmed yet.
 * **Windows and Linux** desktop builds are produced by CI but have had less day-to-day use than the macOS app.
-* **Phones:** the Android app is signed with the project's key in every release but is not in Google Play, so Play Protect may warn before installing it. The iPhone and iPad app is not in the App Store: from 0.1.0-alpha.7 each release uploads it to TestFlight, and it can be installed once Apple's beta review has accepted that build (the invitation link is on the website then). On phones:
+* **Phones:** the Android app is signed with the project's key in every release but is not in Google Play, so Play Protect may warn before installing it. The iPhone and iPad app is not in the App Store: from 0.1.0-alpha.7 it is on TestFlight ([invitation link](https://testflight.apple.com/join/CztyMAMk)), and each release uploads its build there. On phones:
   * **sync on phones uses a single sync file** (`.canb`, picked with the system's file picker, for example in Google Drive or iCloud Drive), not a folder: computers that share with the phone use Settings → Sync → File…. Each sync copies the whole file in and, if it changed, out again, so a large vault uses more data than on a computer;
   * **no export, attachment saving or opening another vault folder** (these need file pickers that give paths);
   * **the app-switcher cover on iOS** is drawn by the page and may not be in place before iOS takes its snapshot; Android blocks the snapshot itself (`FLAG_SECURE`);

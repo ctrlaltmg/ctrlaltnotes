@@ -11,6 +11,7 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 <p align="center">
   <a href="https://ctrlaltnotes.com">Website</a> ·
   <a href="https://github.com/ctrlaltmg/ctrlaltnotes/releases">Download</a> ·
+  <a href="https://testflight.apple.com/join/CztyMAMk">iPhone and iPad (TestFlight)</a> ·
   <a href="https://ctrlaltnotes.com/docs/">Documentation</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
@@ -73,7 +74,7 @@ Download from the [website](https://ctrlaltnotes.com/#download), which links eac
 | Windows 10 / 11 | `CtrlAltNotes_…_x64-setup.exe` |
 | Linux | `.deb` (Debian, Ubuntu), `.rpm` (Fedora), `.AppImage` (any distribution) |
 | Android 9+ (phones, tablets, foldables) | `CtrlAltNotes_…_android.apk`, signed; the release notes give the certificate fingerprint |
-| iPhone, iPad | TestFlight, from 0.1.0-alpha.7: the invitation link is on the [website](https://ctrlaltnotes.com/#download) once Apple's beta review has accepted the build (Apple installs apps only from the App Store or TestFlight) |
+| iPhone, iPad (iOS and iPadOS 16+) | [Join the beta on TestFlight](https://testflight.apple.com/join/CztyMAMk): install Apple's TestFlight app first (Apple installs apps only from the App Store or TestFlight) |
 
 **Verify before installing.** The Mac app is signed and notarized by Apple. The Windows installer is not code-signed yet, so Windows SmartScreen will warn. Either way, check that your download is exactly what GitHub built from this source. Download `SHA256SUMS` from the same release, then:
 
