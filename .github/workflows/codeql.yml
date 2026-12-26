@@ -44,7 +44,8 @@ jobs:
           - { language: python, build-mode: none, os: ubuntu-24.04 }
           - { language: rust, build-mode: none, os: ubuntu-24.04 }
           - { language: java-kotlin, build-mode: manual, os: ubuntu-24.04 }
-          - { language: swift, build-mode: manual, os: macos-15 }
+          # Intel: the Apple-silicon runners are often out of capacity, and main needs these results to merge
+          - { language: swift, build-mode: manual, os: macos-15-intel }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
